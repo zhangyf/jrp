@@ -41,6 +41,7 @@ Commands:
   refine-config      View / set / reset 字幕精校旋钮（按题目切分 / 超时 / 模型）
   sentence-review-todo  List words that qualify for 回炉 but have no transformed sentence yet
   sentence-review-stats  Read-only: 回炉变形句库覆盖多少词/多少课、平均句长（难度代理）
+  sentence-word-stats  Read-only: 造句词账体检，哪些词放进句子里调不出来 (--top N)
   sentence-review-bank   回炉变形句库管理 (--dump / --merge 补批 / --file 覆盖)
   plan-config       View / change daily sentence quotas (no redeploy needed): --set / --reset
   listening-goal    View / change listening progress-bar goals in minutes: --set / --reset
@@ -181,6 +182,8 @@ func main() {
 		runSentenceReviewTodo(fs, lang)
 	case "sentence-review-stats":
 		runSentenceReviewStats(fs, lang)
+	case "sentence-word-stats":
+		runSentenceWordStats(fs, lang)
 	case "sentence-review-bank":
 		runSentenceReviewBank(fs, lang)
 	case "plan-config":

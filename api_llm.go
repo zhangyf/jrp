@@ -80,6 +80,39 @@ func judgeWithCache(ctx context.Context, st *Storage, cfg llm.Config, answer, ch
 	return judge.JudgeWithCache(ctx, st, judgeCaller{cfg: cfg}, answer, chinese, input)
 }
 
+// 判句归因专用缓存：回炉句库是全站共享的静态教材，但判句是逐句并发调用的
+// （小程序一次 Promise.all 发 20 句），每句都去 COS 读几十 KB 句库纯属浪费。
+// 60 秒 TTL，跟 prompt / plan_config 的缓存口径一致；只服务归因反查，
+// 不碰 DownloadReviewBank 本身 —— CLI 上传句库仍直读 COS，不受缓存影响。
+// ⚠️ 读失败时若有旧缓存就继续用（宁可用旧锚点，也别让判句挂）；
+// 既没缓存又读不到就返回 nil = 无锚点，本次整句跳过记账。
+var anchorCache struct {
+	sync.Mutex
+	bank   *sentence.ReviewBank
+	loaded time.Time
+}
+
+func cachedReviewBank(ctx context.Context, st *Storage) *sentence.ReviewBank {
+	anchorCache.Lock()
+	defer anchorCache.Unlock()
+	if anchorCache.bank != nil && time.Since(anchorCache.loaded) < 60*time.Second {
+		return anchorCache.bank
+	}
+	bank, err := st.DownloadReviewBank(ctx)
+	if err != nil {
+		if anchorCache.bank != nil {
+			return anchorCache.bank
+		}
+		return nil
+	}
+	if bank == nil {
+		bank = &sentence.ReviewBank{}
+	}
+	anchorCache.bank = bank
+	anchorCache.loaded = time.Now()
+	return bank
+}
+
 // ---------- HTTP ----------
 
 // POST /api/judge-sentence  { answer, chinese, input }
@@ -124,17 +157,37 @@ func (s *server) handleJudgeSentence(w http.ResponseWriter, r *http.Request, st 
 		return
 	}
 
+	// 锚点词由服务端拿参考答案反查回炉句库得到：课本原文查不到 = 无锚点默写，
+	// 这类句子的对错不进造句词账。前端不用知道锚点词，出题数据结构也不用动。
+	// ⚠️ 句库读不到就当「没有锚点」跳过记账，绝不因为读失败就挡住练造句。
+	bank := cachedReviewBank(r.Context(), st)
+	word := sentence.AnchorWord(in.Answer, bank)
+	// 局部确定性匹配（认汉字/假名/活用词干），不调模型、不猜错因：
+	// 长期流水不能被模型的随机误判污染。
+	used := word != "" && sentence.TargetUsed(word, in.Input)
+	addTarget := func(out map[string]interface{}) {
+		if word != "" {
+			out["target_used"] = used
+		}
+	}
+
 	// 归一化后一致 —— 前端已经判对了，这里兜一下（换设备、旧前端）
 	if sentence.Norm(in.Answer) == sentence.Norm(in.Input) {
-		writeJSON(w, http.StatusOK, map[string]interface{}{
+		out := map[string]interface{}{
 			"success": true, "enabled": true, "correct": true, "by": "literal",
-		})
+		}
+		if word != "" {
+			out["target_used"] = true // 字面全一致，锚点词必然用对
+		}
+		writeJSON(w, http.StatusOK, out)
 		return
 	}
 
 	res, ver, model, err := judgeWithCache(r.Context(), st, cfg, in.Answer, in.Chinese, in.Input)
 	if err != nil {
-		// 模型不可用不是业务错误：不返回 5xx，让前端退回字面判定继续练
+		// 模型不可用不是业务错误：不返回 5xx，让前端退回字面判定继续练。
+		// ⚠️ 这里绝不返回 target_used：判错是「模型没跑起来」造成的，不是学生没写对，
+		// 带上归因会把模型故障永久记进词账。不带 = 服务端整句跳过记账。
 		writeJSON(w, http.StatusOK, map[string]interface{}{
 			"success": true, "enabled": true, "correct": false, "by": "literal",
 			"reason": "模型不可用，按字面判定",
@@ -142,12 +195,14 @@ func (s *server) handleJudgeSentence(w http.ResponseWriter, r *http.Request, st 
 		})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]interface{}{
+	out := map[string]interface{}{
 		"success": true, "enabled": true,
 		"correct": res.Correct, "reason": res.Reason, "by": "llm",
 		"pv":    ver,   // prompt 版本：存进草稿，改了 prompt 就作废旧结论
 		"model": model, // 实际判这句的模型（主模型挂了会显示备用）
-	})
+	}
+	addTarget(out)
+	writeJSON(w, http.StatusOK, out)
 }
 
 // GET /api/judge-prompt

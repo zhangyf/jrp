@@ -160,6 +160,9 @@ var sentence = {
         cur.correct = !!d.correct;
         cur.pv = String(d.pv || '');     // 记下这次用的 prompt 版本
       }
+      // 锚点词归因：服务端反查回炉句库 + 局部匹配算好，随提交带回。
+      // 老服务端不返回这个字段 → 保持 undefined → 服务端整句跳过记账，绝不靠猜。
+      if (d && typeof d.target_used === 'boolean') cur.targetUsed = d.target_used;
       self.renderItem(i);
       self.scheduleDraft();
     }).catch(function () {
@@ -268,6 +271,8 @@ var sentence = {
     };
     // 模型结论跟着草稿走：刷新、换设备回来还是同一个结论
     if (s.llm) it.judge = { v: 2, correct: !!s.correct, reason: s.llmReason || '', pv: s.pv || '' };
+    // 锚点词归因也跟着草稿走；没有就不带这个字段，恢复后提交时服务端跳过记账
+    if (typeof s.targetUsed === 'boolean') it.tu = s.targetUsed;
     return it;
   },
 
@@ -352,6 +357,7 @@ var sentence = {
             }
             else if (s.input) s.correct = normSentence(s.input) === normSentence(s.answer);
           }
+          if (typeof x.tu === 'boolean') s.targetUsed = x.tu;
           hit++;
         });
         if (!hit) return;
@@ -404,12 +410,16 @@ var sentence = {
     var build = function () {
       var rs = [];
       self.items.forEach(function (s) {
-        if (s.unknown) {   // 「不会」按答错提交
-          rs.push({ number: s.number, correct: false, answer: s.answer, chinese: s.chinese });
+        if (s.unknown) {   // 「不会」按答错提交，锚点词等同没调出来
+          rs.push({ number: s.number, correct: false, answer: s.answer,
+                    chinese: s.chinese, target_used: false });
           return;
         }
         if (s.correct === null) return; // 没写的跳过
-        rs.push({ number: s.number, correct: s.correct, answer: s.answer, chinese: s.chinese });
+        var r = { number: s.number, correct: s.correct, answer: s.answer, chinese: s.chinese };
+        // 老服务端不返回 target_used → undefined → JSON.stringify 省略 → 服务端跳过记账
+        if (typeof s.targetUsed === 'boolean') r.target_used = s.targetUsed;
+        rs.push(r);
       });
       return rs;
     };

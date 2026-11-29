@@ -375,9 +375,11 @@ Knowledge base IDs:
            `norm(s)=re.sub(r'[\s。．、,.]','',s)`，候选句也归一化后再比对；
            自检同时查「近 7 天重复」和「当天 20 句内部重复」。实测这一步能在提交前
            拦下 5~6 句假可用句。
-        6. **⚠️ 错句重练（2026-09-16 起）**：`record` 的 `sentence_results` 是死字段，
-           造句对错不落库，所以造句的间隔重复在外部文件做：
-           `language-review/ja/plans/sentence_wrong.json`（下载/上传方式同 sentence_history）。
+        6. **⚠️ 错句重练（2026-09-16 起，2026-11-29 更正）**：`sentence_results`
+           **不是死字段** —— HTTP `/api/record` 走 `ApplySentenceState` 写
+           `language-review/ja/plans/sentence_wrong.json` / `sentence_history.json`，
+           造句有自己独立的一套间隔重复；只是**不进词档案**（7 列 / 正确率 / changelog 全不动）。
+           ⚠️ CLI `jrp record --input` 仍不读 `sentence_results`，别拿 CLI 补记造句。
            规则：
            - 挑句时先取 `status=open` 且 `next_due <= 今天` 的条目，**强制放进当天 20 句**
              （不受「7 天不重复」限制，错句就是要近期重出），放进去后 `last_seen=今天`；
@@ -626,14 +628,31 @@ TODO：给 `jrp-src` 的 `record` 加 `--note <string>`，拼进 changelog 描�
 }
 ```
 
-**⚠️ `sentence_results` 目前是死字段（2026-09-02 发现）**：`ApplyRecord` 完全不读它，
-造句对错**不会**写入档案、不影响任何词的 ReviewCount/正确率，也不进 changelog。
-所以**绝不能对老师说"报句号我给你补记"** —— 那是承诺了 CLI 不具备的能力。
+**⚠️ `sentence_results` 不进词档案（2026-11-29 更正；旧文档说它是「死字段」已过时）**：
+HTTP `/api/record` 会落造句相关的数据，但**词档案 7 列、正确率公式、changelog 一个字节不动**：
+- `sentence_wrong.json` / `sentence_history.json`：句子的独立间隔重复（错 → +3/+7/+14 天，对 → archived）。
+- `plans/sentence_word_stats.json`（2026-11-29 新增）：**造句词账**，只记回炉变形句的锚点词成败。
+  - 老师定稿口径：**档案不动、流水单独记、只记锚点词、课本原文不记、结果与档案并列展示**。
+    出题逻辑一律不动（还是 20 句课本原文 + 20 句回炉变形句），不引入当天错题、不扩题量。
+  - 锚点词由服务端拿 `Answer` 归一化反查 `sentence_review.json` 得到；课本原文默写查不到
+    = 无锚点，整句对错都不进词账。
+  - `/api/judge-sentence` 返回 `target_used`（服务端局部确定性匹配，认汉字/假名/活用词干，
+    **不调模型判错因**）；前端随 `sentence_results` 带回。
+    **整句判错且锚点词没用上**才记 `wrong`；整句判错但锚点词用对（非锚点词错 / 句式错）
+    只记观察值 `other_error`；判错却没有归因信息（模型挂了 / 老前端 / 判句失败）→ 整句跳过，绝不猜。
+    整句判对直接记 `correct`，不需要归因（网页端字面判对根本不调判句接口）。
+  - ⚠️ 模型不可用分支**不返回** `target_used`：那是服务端故障，不是学生没写对，不能污染长期流水。
+  - ⚠️ 这份流水**不参与**档案正确率、间隔重复、钉子户、出题；删掉它对现有练习零影响。
+    写失败只往响应里带 `word_stats_error`，绝不返回 5xx 挡住造句提交。
+  - 只读体检：`jrp --lang ja sentence-word-stats [--top N]`（`cmd_sentence_wordstats.go`）。
+    按「锚点词没调出的次数」降序列词，并列显示档案状态/正确率 —— 只存不展示等于没做，
+    这是最小可见出口；不写 COS、不改档案、不用部署。档案读不到时那两列留空，词账照常输出。
+- ⚠️ CLI `jrp record --input` 不读 `sentence_results`，**别对老师说「报句号我给你补记」**，
+  那是承诺了 CLI 不具备的能力。
 老师反馈造句错误时的正确做法：
-1. 明确告知句子结果当前不落库，只做口头讲解 + 语法纠正；
+1. 明确告知造句结果不改进词档案，只做口头讲解 + 语法纠正；
 2. 若错句暴露了**某个具体单词**忘了（例：2026-09-02 第5/6句卡在 `にんき(人気)`），
-   而该词**不在当天 plan 里**（因此 `record` 无法按 number 定位），就在回复里点名
-   该词并说明它的当前状态（如刚摘帽），提醒它实际未牢固；不要伪造 record。
+   就在回复里点名该词并说明它的当前状态（如刚摘帽），提醒它实际未牢固；不要伪造 record。
 
 4. Run: `jrp --lang ja record --input /tmp/results.json`
    - Add `--hard` when the numbers come from an **export-hard --register** Excel (see workflow 5),
@@ -2069,8 +2088,10 @@ web 登录后进原来的页面，微信里扫码后进小程序。
 - `Storage` 多了一个 `uid` 字段。**`uid == ""` ⇔ owner ⇔ COS key 与今天逐字节相同**，老数据不用搬。
 - 普通成员：个人数据落在 `<语言根>/users/<uid>/...`（`personalBase()`），
   **教材/共享数据仍读 `<语言根>/...`**（`sharedBase()`）。
-- 个人：档案 archivs / history / plans / 三个 xlsx / drafts / reviews / sentence_history / sentence_wrong
+- 个人：档案 archivs / history / plans / 三个 xlsx / drafts / reviews / sentence_history / sentence_wrong / **sentence_word_stats**
   共享：sentence_bank / sentence_review / knowledge / word_meta / configs
+- ⚠️ `sentence_word_stats.json` 跟前面两份造句账本同在 `plans/`（按用户隔离），但互不相干：
+  history/wrong 记「哪句出过、哪句错了」，word_stats 记「哪个锚点词在句子里调没调出来」。
 - ⚠️ `plans/` 目录里 personal 与 shared **混住**（`sentence_bank.json` 是教材共享，`plan_<date>.json` 是个人进度）
   → 只能按函数区分，**绝不能按目录切**。
 - 拿用户维度的 Storage：`st.ForUser(uid)`（浅拷贝，不改原来的）。`NewStorage` 签名没变，CLI 一行没动。

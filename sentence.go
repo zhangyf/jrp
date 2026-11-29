@@ -81,3 +81,36 @@ func (s *Storage) UploadSentenceWrong(ctx context.Context, w *sentence.SentenceW
 	}
 	return s.store.PutObject(ctx, s.sentenceWrongKey(), []byte(toJSON(w)))
 }
+
+// sentenceWordStatsKey 造句词账：跟 history / wrong 同级、按用户隔离，但互不相干 ——
+// 那两份记「哪句出过 / 哪句错了」，这份记「哪个锚点词在句子里调没调出来」。
+// ⚠️ 它绝不写档案、不参与正确率公式，删掉这个文件对现有练习零影响。
+func (s *Storage) sentenceWordStatsKey() string {
+	return s.personalBase() + "/plans/sentence_word_stats.json"
+}
+
+func (s *Storage) DownloadSentenceWordStats(ctx context.Context) (*sentence.SentenceWordStats, error) {
+	data, err := s.store.GetAll(ctx, s.sentenceWordStatsKey())
+	if err != nil {
+		// 还没建过 / 读不到都当空账本：绝不因为词账读失败就挡住练造句。
+		return sentence.NewSentenceWordStats(), nil
+	}
+	if len(strings.TrimSpace(string(data))) == 0 {
+		return sentence.NewSentenceWordStats(), nil
+	}
+	var ws sentence.SentenceWordStats
+	if err := json.Unmarshal(data, &ws); err != nil {
+		return nil, fmt.Errorf("解析造句词账失败：%w", err)
+	}
+	if ws.Words == nil {
+		ws.Words = map[string]*sentence.WordStats{}
+	}
+	return &ws, nil
+}
+
+func (s *Storage) UploadSentenceWordStats(ctx context.Context, ws *sentence.SentenceWordStats) error {
+	if s.dryRun {
+		return nil
+	}
+	return s.store.PutObject(ctx, s.sentenceWordStatsKey(), []byte(toJSON(ws)))
+}

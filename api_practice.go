@@ -513,6 +513,27 @@ func (s *server) handleRecord(w http.ResponseWriter, r *http.Request, st *Storag
 			})
 			return
 		}
+
+		// 造句词账（2026-11-29）：跟档案完全隔离的另一份流水，只记锚点词成败。
+		// ⚠️ 写失败只往响应里带一个字段，绝不返回 5xx、绝不挡住造句提交 ——
+		// 造句的间隔重复（history/wrong）已经落库了，不能因为新账本写不动就重判。
+		if bank, berr := st.DownloadReviewBank(s.ctx()); berr == nil {
+			ws, werr := st.DownloadSentenceWordStats(s.ctx())
+			if werr != nil {
+				// ⚠️ 解析失败绝不能当空账本继续写：那会把整份历史流水覆盖掉。
+				out["word_stats_error"] = werr.Error()
+			} else {
+				ws = sentence.ApplySentenceWordStats(ws, input.SentenceResults, bank, input.PlanDate)
+				if uerr := st.UploadSentenceWordStats(s.ctx(), ws); uerr != nil {
+					out["word_stats_error"] = uerr.Error()
+				} else {
+					out["word_stats_saved"] = true
+				}
+			}
+		} else {
+			out["word_stats_error"] = berr.Error()
+		}
+
 		// 造句换题时机是「全部提交之后」，不是「提交之后」：
 		// 部分提交时把没交的几句留在当天 plan 里，刷新页面还是这批（草稿回填答案），
 		// 老师当天分几次写都行；全部交完才删 plan，下一次 GET 才出全新的一批。
