@@ -96,6 +96,9 @@ Page({
         patch['items[' + o.i + '].graded'] = true;
         patch['items[' + o.i + '].correct'] = !!o.res.correct;
         patch['items[' + o.i + '].reason'] = o.res.reason || '';
+        // 锚点词归因（服务端算好）。老服务端不返回 → null → 提交时省略 → 跳过记账
+        patch['items[' + o.i + '].targetUsed'] =
+          (typeof o.res.target_used === 'boolean') ? o.res.target_used : null;
       });
       patch.grading = false;
       this.setData(patch);
@@ -132,12 +135,17 @@ Page({
     app.request('/api/record', 'POST', {
       plan_date: this.data.date,
       language: 'ja',
-      sentence_results: done.map((it) => ({
-        number: it.number,
-        correct: it.correct,
-        answer: it.answer,
-        chinese: it.chinese
-      }))
+      sentence_results: done.map((it) => {
+        const r = {
+          number: it.number,
+          correct: it.correct,
+          answer: it.answer,
+          chinese: it.chinese
+        };
+        // 锚点词归因随提交带回；老服务端不返回时省略该字段 → 服务端跳过记账
+        if (typeof it.targetUsed === 'boolean') r.target_used = it.targetUsed;
+        return r;
+      })
     }, true)
       .then(() => {
         this.setData({ submitting: false });

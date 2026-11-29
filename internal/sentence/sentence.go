@@ -78,6 +78,11 @@ type SentenceResult struct {
 	Correct bool   `json:"correct"`
 	Answer  string `json:"answer"`  // 原句 answer，用于定位 wrong 条目
 	Chinese string `json:"chinese"` // 中文提示，新错句入表时带上
+
+	// TargetUsed 判句接口算出的「锚点词有没有被用上（含活用形）」。
+	// ⚠️ 用指针是为了区分「没归因信息」（nil）和「判为没用上」（false）：
+	// 老前端 / 没走判句接口的提交一律 nil，造句词账整句跳过，绝不靠猜记账。
+	TargetUsed *bool `json:"target_used,omitempty"`
 }
 
 // ---------- 归一化 ----------
