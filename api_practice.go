@@ -444,6 +444,18 @@ func (s *server) handleRecord(w http.ResponseWriter, r *http.Request, st *Storag
 
 	out := map[string]interface{}{"success": true, "dry_run": s.dryRun}
 
+	// 护栏（2026-11-30）：前端把空白题也塞进 word_results 时，服务端最后兜一道。
+	// 条件见 word_result_guard.go —— 「不会」「算对」「填了没判」一律放行，
+	// review_items 缺失（Excel 回填）时完全不过滤。剔掉几题只往响应里带个数，
+	// 不改档案格式、不碰出题、不影响造句分支。
+	// ⚠️ 必须在 ApplyRecord 和 pruneSubmittedWordPlan 之前：两者都按 word_results
+	// 定位词 / 剪当天 plan，用过滤后的结果，没写的词才会留在 plan 里继续练。
+	guarded := filterBlankWordResults(input.WordResults, input.ReviewItems)
+	if skipped := len(input.WordResults) - len(guarded); skipped > 0 {
+		out["skipped_blank"] = skipped
+	}
+	input.WordResults = guarded
+
 	// --- 单词 ---
 	if len(input.WordResults) > 0 {
 		res, err := ApplyRecord(s.ctx(), st, s.lang, input)
