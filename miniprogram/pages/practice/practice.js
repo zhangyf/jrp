@@ -391,6 +391,10 @@ Page({
         const rs = res.results || [];
         const patch = {};
         items.forEach((it, i) => {
+          // ⚠️ 只给「写了 / 标了不会」的行标 graded。以前整屏都标，空白行也变成
+          // 「已判」，doSubmit 再按 graded 筛一遍就把没写的词全提交成答错
+          // （2026-11-30 事故：228 题只写了 14 题，215 题被记错）。
+          if ((it.answer || '').trim() === '' && !it.unknown) return;
           patch['items[' + i + '].graded'] = true;
           // ⚠️ 老师勾过「算对」的行不重判，否则手动改判会被冲掉
           if (it.manual) { patch['items[' + i + '].correct'] = true; return; }
@@ -418,7 +422,8 @@ Page({
       return;
     }
     const items = this.data.items;
-    const touched = (it) => it.graded || (it.answer || '').trim() !== '' || it.unknown;
+    // 同 doSubmit：别用 graded 判断「有没有写」，空白行被判过分也仍算没写。
+    const touched = (it) => (it.answer || '').trim() !== '' || it.unknown;
     if (!items.some(touched)) {
       wx.showToast({ title: '还没写答案', icon: 'none' });
       return;
@@ -434,7 +439,10 @@ Page({
 
   doSubmit() {
     const items = this.data.items;
-    const done = items.filter((it) => it.graded || ((it.answer || '').trim() !== '' && !it.unknown));
+    // ⚠️ 提交名单只认「真写了 / 标了不会」，绝不认 graded。
+    // graded 是判分状态，草稿恢复、旧版本残留都可能把空白行标成已判；
+    // 用它当提交名单会把没写的词当成答错写进档案（2026-11-30 事故）。
+    const done = items.filter((it) => (it.answer || '').trim() !== '' || it.unknown);
 
     const wordResults = [];
     const reviewItems = [];
