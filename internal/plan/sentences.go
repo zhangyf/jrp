@@ -72,9 +72,13 @@ func ComposeSentences(ctx context.Context, store SentenceStore, meta Meta, p Par
 
 	// 懒：到这里才读词性表（reviewCircle 会打日志、失败 fail-open）。
 	circle := meta.Circle(ctx)
-	extra := sentence.BuildReviewSentences(rb, hist, p.Arc, p.Today,
+	// 弱词优先（2026-11-30）：锚点词从档案里「上次错 / 待测试」的算，
+	// 名额由 plan_config 外置（默认 8，设 0 立刻回到改造前的行为）。
+	// 这批词刚复习过、闲置不足 30 天，BuildReviewSentencesWithWeak 会豁免闲置过滤。
+	extra := sentence.BuildReviewSentencesWithWeak(rb, hist, p.Arc, p.Today,
 		cfg.SentenceReviewCount, exclude, sentence.DefaultReviewIdleDays,
-		circle, planconfig.PlanCircleRatio(cfg))
+		circle, planconfig.PlanCircleRatio(cfg),
+		sentence.WeakWords(p.Arc), planconfig.PlanWeakReviewQuota(cfg))
 	res.ReviewExtra = extra
 	res.Circle = circle
 	res.ReviewCount = len(extra)

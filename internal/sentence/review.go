@@ -111,6 +111,59 @@ func wordIdleMap(arc *archive.Archive, today time.Time) map[string]int {
 func BuildReviewSentences(bank *ReviewBank, hist SentenceHistory, arc *archive.Archive,
 	today time.Time, n int, exclude map[string]bool, minIdleDays int,
 	circle map[string]string, circleRatio int) []BankSentence {
+	return buildReviewSentences(bank, hist, arc, today, n, exclude, minIdleDays,
+		circle, circleRatio, nil, 0)
+}
+
+// BuildReviewSentencesWithWeak 在原有挑句规则上叠加「弱词优先」（2026-11-30）。
+//
+// 背景：回炉句库原本只收「正确率≥80% + 闲置≥30 天」的熟词，练的全是已经会用的词。
+// 老师要的是「之前写错的 / 首次测试的词」也能进造句。这批词刚复习过，闲置不足 30 天，
+// 会被原来的闲置过滤直接挡掉 —— 所以补了句库还不够，必须同时豁免过滤并优先挑。
+//
+// weak 由 WeakWords(arc) 算出；weakQuota 是弱词句的名额上限（<=0 或 weak 为空 =
+// 完全走原规则，逐字等价）。题量 n 不变、课本原文不动、档案一个字节不动。
+func BuildReviewSentencesWithWeak(bank *ReviewBank, hist SentenceHistory, arc *archive.Archive,
+	today time.Time, n int, exclude map[string]bool, minIdleDays int,
+	circle map[string]string, circleRatio int,
+	weak map[string]bool, weakQuota int) []BankSentence {
+	return buildReviewSentences(bank, hist, arc, today, n, exclude, minIdleDays,
+		circle, circleRatio, weak, weakQuota)
+}
+
+// WeakWords 从档案算出「上次答错 / 还没测过」的词形集合。
+//
+// 判据（2026-11-29 定稿口径）：ConsecutiveCorrect == 0（上次错，含 ReviewCount=0 的新词）
+// 或 Status 含「待测试」。用「已落库状态」而非「今天写错了什么」，一批题生成后锁定，
+// 今天错的词影响明天的题。arc 为 nil 返回 nil（调用方按「没有弱词」处理，fail-open）。
+func WeakWords(arc *archive.Archive) map[string]bool {
+	if arc == nil {
+		return nil
+	}
+	out := map[string]bool{}
+	for _, g := range arc.Groups {
+		for _, w := range g.Words {
+			if w.Word == "" {
+				continue
+			}
+			if w.ConsecutiveCorrect == 0 || strings.Contains(w.Status, "待测试") {
+				out[w.Word] = true
+			}
+		}
+	}
+	return out
+}
+
+func buildReviewSentences(bank *ReviewBank, hist SentenceHistory, arc *archive.Archive,
+	today time.Time, n int, exclude map[string]bool, minIdleDays int,
+	circle map[string]string, circleRatio int,
+	weak map[string]bool, weakQuota int) []BankSentence {
+
+	// ⚠️ 回滚开关：quota<=0 时连「弱词豁免闲置过滤」也一起关掉，
+	// 否则 plan-config 设 0 仍会放进刚复习过的词，回不到改造前的编排。
+	if weakQuota <= 0 {
+		weak = nil
+	}
 
 	if bank == nil || n <= 0 {
 		return nil
@@ -153,7 +206,9 @@ func BuildReviewSentences(bank *ReviewBank, hist SentenceHistory, arc *archive.A
 		if s.Prototype != "" && exclude[Norm(s.Prototype)] {
 			continue
 		}
-		if minIdleDays > 0 && s.Word != "" {
+		// ⚠️ 弱词豁免闲置过滤：上次错 / 待测试的词往往刚复习过（闲置 < 30 天），
+		// 不豁免的话就算给它们补了句子也永远挑不出来。weak 为 nil 时行为逐字不变。
+		if minIdleDays > 0 && s.Word != "" && !weak[s.Word] {
 			if d, ok := idle[s.Word]; ok && d >= 0 && d < minIdleDays {
 				continue
 			}
@@ -175,11 +230,15 @@ func BuildReviewSentences(bank *ReviewBank, hist SentenceHistory, arc *archive.A
 
 	out := make([]BankSentence, 0, n)
 	usedProto := make(map[string]bool)
-	// take 把 list 里的候选加进 out，直到 out 有 limit 条或 list 走完。
+	// take 最多再往 out 里加 quota 条，总数永不超过 n。
 	// 同一骨架当天只留一条（usedProto 跨层共享，分层也不能破这条）。
-	take := func(list []cand, limit int) {
+	// ⚠️ quota 是「本次最多加几条」：弱词先占掉几个名额后，圆级分层仍按自己的
+	// 比例加，不会被整体上限提前掐断。原来「out 到 limit 就停」在 out 从 0
+	// 开始时与之等价，所以 weakQuota=0 的路径行为逐字不变。
+	take := func(list []cand, quota int) {
+		added := 0
 		for _, c := range list {
-			if len(out) >= limit {
+			if len(out) >= n || added >= quota {
 				return
 			}
 			if c.s.Prototype != "" {
@@ -197,26 +256,52 @@ func BuildReviewSentences(bank *ReviewBank, hist SentenceHistory, arc *archive.A
 				Answer:    c.s.Answer,
 				Chinese:   c.s.Chinese,
 			})
+			added++
 		}
+	}
+
+	// 弱词优先：先从「上次错 / 待测试」的锚点句里取最多 weakQuota 条。
+	// 剩余名额照旧走圆级分层，题量 n 不变；没取完的弱词最后兜底补满。
+	rest := cs
+	var weakLeft []cand
+	if weakQuota > 0 && len(weak) > 0 {
+		var weakCands, others []cand
+		for _, c := range cs {
+			if weak[c.s.Word] {
+				weakCands = append(weakCands, c)
+			} else {
+				others = append(others, c)
+			}
+		}
+		quota := weakQuota
+		if quota > n {
+			quota = n
+		}
+		take(weakCands, quota)
+		rest = others
+		weakLeft = weakCands
 	}
 
 	// 圆级分层：三圆一组，其余一组，组内保持上面排好的顺序。
-	// quota 是三圆的名额上限，不是保底 —— 三圆不够时剩下的名额由其他档吃掉。
+	// 三圆名额是上限不是保底 —— 不够时剩下的名额由其他档吃掉。
 	if circleRatio > 0 && circle != nil {
-		var three, rest []cand
-		for _, c := range cs {
+		var three, otherCands []cand
+		for _, c := range rest {
 			if CircleRank(circle, c.s.Word) == 0 {
 				three = append(three, c)
 			} else {
-				rest = append(rest, c)
+				otherCands = append(otherCands, c)
 			}
 		}
-		take(three, n*circleRatio/100) // 三圆占大头
-		take(rest, n)                  // 其余补满
-		take(three, n)                 // 都不够再把三圆剩的补上（题量优先）
-		return out
+		take(three, n*circleRatio/100)
+		take(otherCands, n)
+		take(three, n)
+	} else {
+		take(rest, n)
 	}
-
-	take(cs, n)
+	// 弱词还有剩、名额也没满 → 补上（已取过的会被 usedProto 跳过）
+	if len(out) < n && len(weakLeft) > 0 {
+		take(weakLeft, n)
+	}
 	return out
 }

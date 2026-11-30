@@ -91,7 +91,7 @@ func TestParsePlanConfigRatioAndJSON(t *testing.T) {
 		t.Fatalf("nil ratio 不该出现在 JSON：%s", b1)
 	}
 	b2, _ := json.Marshal(BuiltinPlanConfig())
-	if string(b2) != `{"sentence_base_count":20,"sentence_review_count":20,"sentence_review_circle_ratio":70}` {
+	if string(b2) != `{"sentence_base_count":20,"sentence_review_count":20,"sentence_review_circle_ratio":70,"sentence_review_weak_quota":8}` {
 		t.Fatalf("内置默认序列化不对：%s", b2)
 	}
 }

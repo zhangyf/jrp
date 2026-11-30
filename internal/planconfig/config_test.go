@@ -10,7 +10,8 @@ import (
 func planConfigEqual(a, b PlanConfig) bool {
 	return a.SentenceBaseCount == b.SentenceBaseCount &&
 		a.SentenceReviewCount == b.SentenceReviewCount &&
-		PlanCircleRatio(a) == PlanCircleRatio(b)
+		PlanCircleRatio(a) == PlanCircleRatio(b) &&
+		PlanWeakReviewQuota(a) == PlanWeakReviewQuota(b)
 }
 
 // 配额外置的护栏全在 ChoosePlanConfig 里 —— 这里盯着四类输入：

@@ -302,8 +302,10 @@ func dueHold(ctx context.Context, st *Storage) *WordMeta {
 //	jrp --lang ja plan-config --reset                      删掉 COS 配置，回退内置 20+20
 //	jrp --lang ja plan-config --dry-run                    演练，不落盘
 //
-// 可改的键只有 sentence_base_count（课本原句数）和 sentence_review_count（回炉变形句数），
-// 允许 0 到 50：写 0 等于临时关掉这一类句子，超过 50 会让页面一次拖几百句直接卡死。
+// 可改的键：sentence_base_count（课本原句数）、sentence_review_count（回炉变形句数）、
+// sentence_review_circle_ratio（三圆占比 0-100）、sentence_review_weak_quota
+// （回炉句里留给「上次错 / 待测试」词的名额，0 = 关掉弱词优先，立刻回到改造前行为）。
+// 前三个名额类键允许 0 到 50：写 0 等于临时关掉这一类句子，超过 50 会一次拖几百句卡死。
 //
 // ⚠️ 这里一律直读 COS，不走 resolvePlanConfig 的 60 秒缓存 ——
 // 否则刚 --set 完立刻 --show 会看到上一轮的旧值，看着像没改成功。
@@ -383,8 +385,11 @@ func runPlanConfig(fs *flag.FlagSet, lang string) {
 			case "sentence_review_circle_ratio":
 				r := v
 				next.SentenceReviewCircleRatio = &r
+			case "sentence_review_weak_quota":
+				r := v
+				next.SentenceReviewWeakQuota = &r
 			default:
-				fmt.Fprintf(os.Stderr, "Error: 不能改 %q，只能改 sentence_base_count / sentence_review_count / sentence_review_circle_ratio\n", key)
+				fmt.Fprintf(os.Stderr, "Error: 不能改 %q，只能改 sentence_base_count / sentence_review_count / sentence_review_circle_ratio / sentence_review_weak_quota\n", key)
 				os.Exit(1)
 			}
 		}

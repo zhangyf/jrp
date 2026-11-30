@@ -68,10 +68,16 @@ var (
 func composeFixture() (*fakeSentenceStore, *fakeMeta, planconfig.PlanConfig, time.Time) {
 	today := time.Date(2026, 11, 4, 0, 0, 0, 0, time.Local)
 	ratio := 40
+	// ⚠️ 这个夹具是「改造前编排」逐句对拍的基准，显式把弱词名额关成 0。
+	// 默认配置的 8 会让下面 arcWithRecent 里的词（ConsecutiveCorrect=0）
+	// 被判成弱词、豁免 30 天闲置过滤，对拍就不再是「旧行为」了。
+	// 新行为另见 TestComposeSentencesWeakQuotaEnabled，也顺便验证 0 这个回滚开关。
+	weakQuota := 0
 	cfg := planconfig.PlanConfig{
 		SentenceBaseCount:         4,
 		SentenceReviewCount:       3,
 		SentenceReviewCircleRatio: &ratio,
+		SentenceReviewWeakQuota:   &weakQuota,
 	}
 
 	bank := &sentence.SentenceBank{
@@ -341,4 +347,37 @@ func TestComposeSentencesNilBank(t *testing.T) {
 	if res.CircleRatio != 40 {
 		t.Errorf("CircleRatio 仍应算好给 CLI: %d", res.CircleRatio)
 	}
+}
+
+// 弱词优先启用时：刚复习过（闲置 2 天 < 30）但上次答错的词，
+// 其变形句必须豁免闲置过滤被挑中。这是 2026-11-30 补句库机制的核心。
+func TestComposeSentencesWeakQuotaEnabled(t *testing.T) {
+	store, meta, _, today := composeFixture()
+	eight := 8
+	meta.cfg.SentenceReviewWeakQuota = &eight
+	arc := &archive.Archive{
+		Language: "ja",
+		Groups: []review.WordGroup{{
+			Title: "第1课",
+			Words: []review.Word{{
+				Word: "ほん(本)", LastReview: "11/02",
+				ConsecutiveCorrect: 0, Status: "🔴待巩固",
+			}},
+		}},
+	}
+
+	res, err := ComposeSentences(context.Background(), store, meta, Params{Today: today, Arc: arc})
+	if err != nil {
+		t.Fatalf("ComposeSentences: %v", err)
+	}
+	found := false
+	for _, s := range res.Sentences {
+		if s.Answer == "ほんは 新しいです。" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("弱词句该豁免 30 天闲置过滤被挑中，实际句表：%+v", res.Sentences)
+	}
+	assertContinuousNumbers(t, res.Sentences)
 }
