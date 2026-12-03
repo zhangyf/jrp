@@ -1001,9 +1001,89 @@ function clearVideos() {
   } catch (e) {}
 }
 
+// —— 离线播放（2026-12-03 老师定）——
+//
+// 断网拿不到服务端的 title / video_fp / srt_fp，所以联网打开视频时把这三样
+// 顺手记下来；断网时跳过 /api/listening，直接用本地索引里的视频路径 + 字幕记录
+// 打开播放器。**断网不校验指纹**（无法确认 COS 有没有被重传），只播已经缓存在
+// 本机的内容；联网恢复后照旧走原来的指纹校验，过期缓存自动失效。
+const META_PREFIX = 'jrp_listen_meta|';
+
+function metaKey(level, file) {
+  return META_PREFIX + encodeURIComponent(level || '') + '|' + encodeURIComponent(file || '');
+}
+
+function setVideoMeta(level, file, meta) {
+  try {
+    wx.setStorageSync(metaKey(level, file), JSON.stringify({
+      title: (meta && meta.title) || '',
+      videoFp: (meta && meta.videoFp) || '',
+      srtFp: (meta && meta.srtFp) || '',
+      stored: Date.now()
+    }));
+  } catch (e) { /* 写失败不阻塞播放 */ }
+}
+
+function getVideoMeta(level, file) {
+  try {
+    const raw = wx.getStorageSync(metaKey(level, file));
+    if (!raw) return null;
+    const o = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    return (o && typeof o === 'object') ? o : null;
+  } catch (e) { return null; }
+}
+
+// 断网专用：返回本地可直接播放的素材，取不到返回 null。
+// 字幕直接读原始记录，绕开 getCues 的 fp 校验 —— 断网没有服务端指纹可比。
+function getOfflineEntry(level, file) {
+  const key = videoKey(level, file);
+  const arr = readIndex();
+  const hit = arr.find((it) => it.key === key);
+  if (!hit || !hit.path) return null;
+  try { wx.getFileSystemManager().accessSync(hit.path); }
+  catch (e) { return null; }   // 本地文件被系统清掉了，当成没缓存
+  let cues = [], note = '';
+  try {
+    const raw = wx.getStorageSync(cueKey(level, file));
+    if (raw) {
+      const rec = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      if (rec && Array.isArray(rec.cues)) { cues = rec.cues; note = rec.note || ''; }
+    }
+  } catch (e) { /* 字幕坏了也能播视频 */ }
+  const meta = getVideoMeta(level, file) || {};
+  return {
+    title: meta.title || String(file || '').replace(/\.[^.]+$/, ''),
+    videoFp: meta.videoFp || hit.fp || '',
+    srtFp: meta.srtFp || '',
+    videoPath: hit.path,
+    cues: cues,
+    note: note
+  };
+}
+
+// 断网时列表页只列「本机确实有视频文件」的条目，不显示点了会报错的项。
+function listCachedVideos() {
+  const arr = readIndex();
+  const out = [];
+  arr.forEach((it) => {
+    const parts = String(it.key || '').split('/');
+    if (parts.length < 2 || !it.path) return;
+    let level, file;
+    try {
+      level = decodeURIComponent(parts[0]);
+      file = decodeURIComponent(parts.slice(1).join('/'));
+    } catch (e) { return; }
+    try { wx.getFileSystemManager().accessSync(it.path); }
+    catch (e) { return; }
+    out.push({ level: level, file: file });
+  });
+  return out;
+}
+
 module.exports = {
   getCues, setCues,
   getVideo, cacheVideo, deleteVideo, getVideoState, clearVideos,
   cancelCache, getLastError, getLastFailure, getLastDetail, diagEnabled,
-  getStorageDiag
+  getStorageDiag,
+  setVideoMeta, getVideoMeta, getOfflineEntry, listCachedVideos
 };

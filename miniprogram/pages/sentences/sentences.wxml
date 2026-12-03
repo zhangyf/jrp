@@ -8,6 +8,7 @@
   <view class="empty" wx:if="{{!loading && !err && items.length === 0}}">今天没有造句任务。</view>
 
   <view class="note-ok" wx:if="{{readOnly}}">体验版 · 固定 {{items.length}} 句 · 登录后才能写、保存进度</view>
+  <view class="note-ok" wx:if="{{offline}}">离线模式 · 可写句子并自动存草稿，联网后自动上传；暂不能对答案和提交。</view>
 
   <view class="card item {{item.graded ? (item.correct ? 'right' : 'wrong') : ''}}"
         wx:for="{{items}}" wx:key="number">

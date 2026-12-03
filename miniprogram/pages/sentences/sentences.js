@@ -18,7 +18,9 @@ Page({
     readOnly: false,
     // 试用态（未登录）：输入框锁死，点一下弹登录浮层 —— 详见 utils/trial.js
     trial: true, // ⚠️ 默认锁：onShow / 广播同步到真身份才解开（见 utils/trial.js）
-    needLogin: false
+    needLogin: false,
+    // 离线态：读本地缓存的当天造句题，能写、能本地记草稿，不判句、不提交。
+    offline: false
   },
 
   // 冷启动领试用身份是异步的，进页面那一刻可能还没拿到 —— onShow 里每次同步一次
@@ -36,25 +38,80 @@ Page({
 
   load() {
     this.setData({ loading: true, err: '' });
+    // 断网直接读本地副本，不发请求 —— 否则 wx.request 会白等一次超时。
+    if (app.isOffline()) {
+      const cached = app.offline.loadPlan('sentences');
+      if (cached) { this.renderPlan(cached, true); return; }
+      this.setData({ loading: false, err: '当前离线，且没有当天造句题副本' });
+      return;
+    }
     // 不传 date，同列表复习：日期由服务器定，避免跨时区的只读分支。
     app.request('/api/plan?mode=sentences', 'GET', {}, true)
       .then((res) => {
-        const list = res.sentences || [];
-        const items = list.map((s, i) => ({
-          number: s.number || i + 1,
-          chinese: s.chinese || '',
-          answer: s.answer || '', // 原句，提交时用来定位
-          input: '',
-          correct: false,
-          graded: false,
-          reason: ''
-        }));
-        this.setData({
-          items, date: res.date || '', loading: false,
-          readOnly: !!res.read_only
-        });
+        app.offline.savePlan('sentences', res); // 联网成功顺手存副本，线上行为不变
+        this.renderPlan(res, false);
       })
-      .catch((e) => this.setData({ err: e.message, loading: false }));
+      .catch((e) => {
+        // 只有网络类失败才降级；401 / 业务错误照旧显示。
+        const msg = (e && e.message) || '';
+        if (!/^request:fail|^网络错误|timeout|timed out/i.test(msg)) {
+          this.setData({ err: msg, loading: false });
+          return;
+        }
+        const cached = app.offline.loadPlan('sentences');
+        if (cached) this.renderPlan(cached, true);
+        else this.setData({ err: '网络不可用，且没有当天造句题副本', loading: false });
+      });
+  },
+
+  renderPlan(res, fromCache) {
+    const list = res.sentences || [];
+    const items = list.map((s, i) => ({
+      number: s.number || i + 1,
+      chinese: s.chinese || '',
+      answer: s.answer || '', // 原句，提交时用来定位
+      input: '',
+      correct: false,
+      graded: false,
+      reason: ''
+    }));
+    this.setData({
+      items, date: res.date || '', loading: false,
+      readOnly: !!res.read_only, offline: !!fromCache
+    });
+    this.applyLocalDraft();
+  },
+
+  // 造句原来没有草稿机制。离线要能「答题不丢」，所以输入也落本地队列；
+  // items 复用服务端 DraftItem 的 answer 字段装学生写的句子，mode=sentences。
+  applyLocalDraft() {
+    const items = app.offline.localDraftItems(this.data.date, 'sentences');
+    if (!items || !items.length) return;
+    const by = {};
+    items.forEach((x) => { by[x.number] = x; });
+    const patch = {};
+    this.data.items.forEach((it, i) => {
+      const x = by[it.number];
+      if (x && x.answer) patch['items[' + i + '].input'] = x.answer;
+    });
+    if (Object.keys(patch).length) this.setData(patch);
+  },
+
+  scheduleDraft() {
+    clearTimeout(this._draftTimer);
+    this._draftTimer = setTimeout(() => this.saveLocalDraft(), 1200);
+  },
+
+  saveLocalDraft() {
+    if (!this.data.date || this.data.readOnly) return;
+    const items = this.data.items.map((it) => ({ number: it.number, answer: it.input || '' }));
+    app.offline.saveDraft(app, this.data.date, 'sentences', items);
+  },
+
+  onUnload() {
+    clearTimeout(this._draftTimer);
+    // 防抖还没触发就离开页面，把最后输入强制落盘 —— 断网尤其不能丢。
+    if (this.data.date && !this.data.readOnly) this.saveLocalDraft();
   },
 
   onInput(e) {
@@ -63,9 +120,15 @@ Page({
     patch['items[' + i + '].input'] = e.detail.value;
     patch['items[' + i + '].graded'] = false;
     this.setData(patch);
+    this.scheduleDraft();
   },
 
   grade() {
+    // 离线态不判句（老师 2026-12-03 定的口径），输入已经落在本地草稿里。
+    if (app.isOffline()) {
+      wx.showToast({ title: '离线中，联网后再对答案', icon: 'none' });
+      return Promise.reject(new Error('offline'));
+    }
     // 试用态：不响应真实动作，弹登录浮层（按钮层已经置灰，这里是双保险）
     if (trial.locked(this)) { this.onTapLocked(); return Promise.resolve(); }
     const items = this.data.items;
@@ -106,6 +169,11 @@ Page({
   },
 
   submit() {
+    // 离线态不判句、不提交；写过的句子已经落在本地，联网会自动同步草稿。
+    if (app.isOffline()) {
+      wx.showToast({ title: '离线中，句子已存本地', icon: 'none' });
+      return;
+    }
     // 体验版不落档案 —— 双保险：按钮层已经藏了，这里再挡一次
     if (this.data.readOnly || trial.locked(this)) {
       this.onTapLocked();
@@ -126,6 +194,11 @@ Page({
   },
 
   doSubmit() {
+    // 双保险：submit() 已拦过，这里再挡一次。
+    if (app.isOffline()) {
+      wx.showToast({ title: '离线中，句子已存本地', icon: 'none' });
+      return;
+    }
     const done = this.data.items.filter((it) => it.graded);
     if (!done.length) {
       wx.showToast({ title: '先对答案再提交', icon: 'none' });
@@ -149,6 +222,8 @@ Page({
     }, true)
       .then(() => {
         this.setData({ submitting: false });
+        // 交完就把本地草稿清掉，否则下次断网会把已交的句子又回填出来。
+        app.offline.clearDraft(this.data.date, 'sentences');
         const ok = done.filter((it) => it.correct).length;
         wx.showToast({
           title: '提交 ' + done.length + ' 句 · 对 ' + ok + ' 错 ' + (done.length - ok),

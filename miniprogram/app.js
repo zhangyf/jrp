@@ -5,6 +5,7 @@
 // Authorization: Bearer <token> —— 后端同一张会话表也认这个，跟网页端是同一个账号。
 
 const BASE = 'https://jrp.110105.xyz';
+const offline = require('./utils/offline.js');
 
 App({
   globalData: {
@@ -51,8 +52,15 @@ App({
   },
 
   onLaunch() {
+    // 离线：网络状态订阅 + 联网恢复时自动把本地草稿同步上去。
+    // 断网不判分、不提交；题目副本和草稿都走 utils/offline.js，服务端不动。
+    offline.init();
+    offline.onReconnect(() => offline.flush(this));
     this.autoLogin();
   },
+
+  isOffline() { return offline.isOffline(); },
+  offline: offline,
 
   // login 用 wx.login 的 code 换 openid → 后端发会话 token。静默，不弹授权。
   login(cb) {

@@ -41,7 +41,9 @@ Page({
     requeue: false,
     // 体验版（试用账号）：题是服务端给的一套固定词，能写能判分，
     // 但 /api/record 不在体验版白名单里 —— 提交按钮收掉，进度不落档案。
-    readOnly: false
+    readOnly: false,
+    // 离线态：读的是本地缓存的当天题目副本，不判分、不提交。
+    offline: false
   },
 
   onLoad(q) {
@@ -76,45 +78,75 @@ Page({
   },
 
   loadPlan(path) {
+    const mode = this.serverMode();
+    // 断网直接读本地副本，不发请求 —— 否则 wx.request 会白等一次超时。
+    if (app.isOffline()) {
+      const cached = app.offline.loadPlan(mode);
+      if (cached) { this.renderPlan(cached, true); return; }
+      this.setData({ loading: false, err: '当前离线，且没有当天题目副本' });
+      return;
+    }
     app.request(path, 'GET', {}, true)
       .then((res) => {
-        const words = res.words || [];
-        // 体验版：/api/plan /api/hard 会带 read_only + trial
-        this.setData({ date: res.date || '', readOnly: !!res.read_only });
-        if (!words.length) {
-          // plan 空 = 今天的到期词都回写过了 → 拉当天快照只读回看。
-          // 快照也没有（真的一天没练）才是真的「没有要练的」。
-          this.loadReview();
+        // 联网成功顺手存一份当天副本；线上行为完全不变。
+        app.offline.savePlan(mode, res);
+        this.renderPlan(res, false);
+      })
+      .catch((e) => {
+        // 只有网络类失败才降级；401 / 业务错误照旧显示，别把鉴权问题伪装成离线。
+        const msg = (e && e.message) || '';
+        if (!/^request:fail|^网络错误|timeout|timed out/i.test(msg)) {
+          this.setData({ err: msg, loading: false });
           return;
         }
-        const items = words.map((w, i) => {
-          const ci = splitCircle(w.circle);
-          return {
-            number: w.number || i + 1,
-            word: w.word || '',
-            definition: w.definition || '',
-            group: w.group || '',
-            status: w.status || '',
-            pos: w.pos || '',
-            sub: w.sub || '',
-            posSym: posSymbol(w),
-            note: w.note || '',
-            circleDots: ci.dots,
-            answer: '',
-            correct: false,
-            graded: false,
-            unknown: false,
-            manual: false
-          };
-        });
-        this.setData({
-          items, loading: false, graded: false, summary: null,
-          answered: 0, reviewOnly: false
-        });
-        if (this.data.readOnly) return; // 体验版没有草稿，也不用回填
-        this.loadDraft();
-      })
-      .catch((e) => this.setData({ err: e.message, loading: false }));
+        const cached = app.offline.loadPlan(mode);
+        if (cached) this.renderPlan(cached, true);
+        else this.setData({ err: '网络不可用，且没有当天题目副本', loading: false });
+      });
+  },
+
+  renderPlan(res, fromCache) {
+    const words = res.words || [];
+    // 体验版：/api/plan /api/hard 会带 read_only + trial
+    this.setData({
+      date: res.date || '', readOnly: !!res.read_only, offline: !!fromCache
+    });
+    if (!words.length) {
+      if (fromCache) {
+        // 副本里这批题已经交完：离线不再去拉 /api/review，直接给个说明。
+        this.setData({ loading: false, items: [], err: '离线副本里这批题已交完' });
+        return;
+      }
+      // plan 空 = 今天的到期词都回写过了 → 拉当天快照只读回看。
+      this.loadReview();
+      return;
+    }
+    const items = words.map((w, i) => {
+      const ci = splitCircle(w.circle);
+      return {
+        number: w.number || i + 1,
+        word: w.word || '',
+        definition: w.definition || '',
+        group: w.group || '',
+        status: w.status || '',
+        pos: w.pos || '',
+        sub: w.sub || '',
+        posSym: posSymbol(w),
+        note: w.note || '',
+        circleDots: ci.dots,
+        answer: '',
+        correct: false,
+        graded: false,
+        unknown: false,
+        manual: false
+      };
+    });
+    this.setData({
+      items, loading: false, graded: false, summary: null,
+      answered: 0, reviewOnly: false
+    });
+    if (this.data.readOnly) return; // 体验版没有草稿，也不用回填
+    this.loadDraft();
   },
 
   // 只读回看：GET /api/review?mode=words|hard（回写成功时服务端存的当天快照）。
@@ -211,39 +243,52 @@ Page({
   // 草稿回填：GET /api/draft?mode=X&date=Y。手机写到一半、电脑上接着写（反之亦然）。
   // 只回填答案和「不会」；对错不存，判分时重算。
   loadDraft() {
-    const q = '?mode=' + this.serverMode() + '&date=' + encodeURIComponent(this.data.date);
+    const date = this.data.date, mode = this.serverMode();
+    const local = app.offline.localDraftItems(date, mode);
+    const pending = app.offline.hasPending(date, mode);
+    if (app.isOffline()) {
+      if (local) this.applyDraft(local);
+      return;
+    }
+    const q = '?mode=' + mode + '&date=' + encodeURIComponent(date);
     app.request('/api/draft' + q, 'GET', {}, true)
       .then((res) => {
-        const dr = res.draft;
-        if (!dr || !dr.items || !dr.items.length) return;
-        const by = {};
-        dr.items.forEach((x) => { by[x.number] = x; });
-        const patch = {};
-        let hit = 0;
-        this.data.items.forEach((it, i) => {
-          const x = by[it.number];
-          if (!x) return; // 词号对不上（换过题）就跳过
-          if (x.answer) patch['items[' + i + '].answer'] = x.answer;
-          if (x.unknown) {
-            patch['items[' + i + '].unknown'] = true;
-            patch['items[' + i + '].graded'] = true;
-            patch['items[' + i + '].correct'] = false; // 标「不会」就是错
-            patch['items[' + i + '].manual'] = false;
-          }
-          // 勾过「算对」的行没有可重算的对错（重判要跳过 manual），
-          // correct 必须一并恢复，否则提交时会被当成未判漏掉。
-          if (x.manual && !x.unknown) {
-            patch['items[' + i + '].manual'] = true;
-            patch['items[' + i + '].correct'] = true;
-            patch['items[' + i + '].graded'] = true;
-          }
-          hit++;
-        });
-        if (!hit) return;
-        this.setData(patch);
-        this.refreshAnswered();
+        const cloud = (res.draft && res.draft.items) || [];
+        // 只有「断网写的、还没同步」的本地草稿能盖过云端；
+        // 否则保持跨设备回填（电脑写一半、手机接着写）。
+        this.applyDraft(pending && local ? local : cloud);
       })
-      .catch(() => { /* 读不到草稿 = 没有，不影响正常使用 */ });
+      .catch(() => { if (local) this.applyDraft(local); });
+  },
+
+  applyDraft(items) {
+    if (!items || !items.length) return;
+    const by = {};
+    items.forEach((x) => { by[x.number] = x; });
+    const patch = {};
+    let hit = 0;
+    this.data.items.forEach((it, i) => {
+      const x = by[it.number];
+      if (!x) return; // 词号对不上（换过题）就跳过
+      if (x.answer) patch['items[' + i + '].answer'] = x.answer;
+      if (x.unknown) {
+        patch['items[' + i + '].unknown'] = true;
+        patch['items[' + i + '].graded'] = true;
+        patch['items[' + i + '].correct'] = false; // 标「不会」就是错
+        patch['items[' + i + '].manual'] = false;
+      }
+      // 勾过「算对」的行没有可重算的对错（重判要跳过 manual），
+      // correct 必须一并恢复，否则提交时会被当成未判漏掉。
+      if (x.manual && !x.unknown) {
+        patch['items[' + i + '].manual'] = true;
+        patch['items[' + i + '].correct'] = true;
+        patch['items[' + i + '].graded'] = true;
+      }
+      hit++;
+    });
+    if (!hit) return;
+    this.setData(patch);
+    this.refreshAnswered();
   },
 
   // 草稿保存：防抖 1.2 秒（跟 web 一致，每敲一个字发一次太吵）。
@@ -261,21 +306,23 @@ Page({
       unknown: !!it.unknown,
       manual: !!it.manual
     }));
-    app.request('/api/draft', 'POST', {
-      date: this.data.date,
-      mode: this.serverMode(),
-      items
-    }, true).catch(() => {});
+    // 先落本地（断网也不丢），在线时由 offline 内部按冲突口径上传。
+    // 联网行为不变：还是 POST /api/draft，只是成功后多记一份本地同步基线。
+    app.offline.saveDraft(app, this.data.date, this.serverMode(), items);
   },
 
   clearDraft() {
     clearTimeout(this._draftTimer);
     const q = '?mode=' + this.serverMode() + '&date=' + encodeURIComponent(this.data.date);
     app.request('/api/draft' + q, 'DELETE', {}, true).catch(() => {});
+    // 本地副本一并清，否则下次断网会把已交完的答案又回填出来。
+    app.offline.clearDraft(this.data.date, this.serverMode());
   },
 
   onUnload() {
     clearTimeout(this._draftTimer);
+    // 防抖还没触发就离开页面时，把最后输入强制落盘 —— 断网尤其不能丢。
+    if (!this.data.reviewOnly && !this.data.readOnly && this.data.date) this.saveDraft();
   },
 
   onInput(e) {
@@ -346,6 +393,7 @@ Page({
 
   // 取消「算对」后重判这一题（只发这一题，别整屏重判把别的改判冲掉）
   regradeOne(i) {
+    if (app.isOffline()) return; // 断网不判分，别白发一次请求
     const it = this.data.items[i];
     const answer = (it.answer || '').trim();
     if (!answer) {
@@ -377,6 +425,11 @@ Page({
   // 判分：整屏一次请求（不是每敲一个字打一次）。判分规则在服务端，跟网页同源。
   // 返回 Promise，提交时会串在前面 —— 「填了没判就回写 = 白练」这条红线靠它兜住。
   grade() {
+    // 离线态：只答题、记草稿，不判分（老师 2026-12-03 定的口径）。
+    if (app.isOffline()) {
+      wx.showToast({ title: '离线中，联网后再提交', icon: 'none' });
+      return Promise.reject(new Error('offline'));
+    }
     // 试用态：不响应真实动作，弹登录浮层（按钮层已经置灰，这里是双保险）
     if (trial.locked(this)) { this.onTapLocked(); return Promise.resolve(); }
     const items = this.data.items;
@@ -411,6 +464,11 @@ Page({
   },
 
   submit() {
+    // 离线态不判分、不提交；草稿已经落在本地，联网会自动同步。
+    if (app.isOffline()) {
+      wx.showToast({ title: '离线中，答案已存本地', icon: 'none' });
+      return;
+    }
     // 体验版不落档案 —— 双保险：按钮层已经藏了，这里再挡一次
     if (this.data.readOnly || trial.locked(this)) {
       this.onTapLocked();
@@ -438,6 +496,11 @@ Page({
   },
 
   doSubmit() {
+    // 双保险：submit() 已拦过，这里再挡一次，避免别的入口绕过。
+    if (app.isOffline()) {
+      wx.showToast({ title: '离线中，答案已存本地', icon: 'none' });
+      return;
+    }
     const items = this.data.items;
     // ⚠️ 提交名单只认「真写了 / 标了不会」，绝不认 graded。
     // graded 是判分状态，草稿恢复、旧版本残留都可能把空白行标成已判；

@@ -11,6 +11,7 @@
   </view>
 
   <view class="note-ok" wx:if="{{reviewOnly}}">今天这轮已回写，下面是只读回看（不可修改）。</view>
+  <view class="note-ok" wx:if="{{offline}}">离线模式 · 可答题并自动存草稿，联网后自动上传；暂不能判分和提交。</view>
 
   <!-- 回看态的错词巩固入口：跟 web 回看卡上「再练这 N 个错词」一个意思 -->
   <view class="requeue" wx:if="{{reviewOnly && summary.wrong > 0}}">

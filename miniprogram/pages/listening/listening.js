@@ -59,7 +59,9 @@ Page({
     cachePercent: -1,     // -1 = 不显示进度条
     cacheStalled: false,  // 15 秒无进展 → 详情行转警示色
     // 服务端没下发指纹时隐藏缓存按钮（老版本服务端不赌缓存是新的）
-    cacheEnabled: false
+    cacheEnabled: false,
+    // 离线态：播的是本地已缓存的视频 + 字幕，不做服务端指纹校验
+    offline: false
   },
 
   onLoad() {
@@ -77,6 +79,24 @@ Page({
   loadList() {
     const self = this;
     this.setData({ loading: true, err: '' });
+    // 断网/请求失败时，用本地视频缓存索引拼出列表 —— 只列本机确实有文件的视频。
+    const offlineList = () => {
+      const grouped = {};
+      cache.listCachedVideos().forEach((x) => {
+        if (!grouped[x.level]) grouped[x.level] = [];
+        grouped[x.level].push(x.file);
+      });
+      const levels = Object.keys(grouped).sort().map((lv) => ({ level: lv, videos: grouped[lv] }));
+      if (!levels.length) {
+        self.setData({ loading: false, err: '当前离线，没有已缓存的视频' });
+        return;
+      }
+      self.setData({
+        loading: false, levels: levels, curLevel: levels[0].level,
+        videos: levels[0].videos, offline: true
+      });
+    };
+    if (app.isOffline()) { offlineList(); return; }
     app.request('/api/listening', 'GET', {}, true)
       .then((res) => {
         const levels = res.levels || [];
@@ -88,10 +108,19 @@ Page({
           loading: false,
           levels: levels,
           curLevel: levels[0].level,
-          videos: levels[0].videos || []
+          videos: levels[0].videos || [],
+          offline: false
         });
       })
-      .catch((e) => self.setData({ loading: false, err: e.message || '加载失败' }));
+      .catch((e) => {
+        // 只有网络类失败才降级到本地缓存列表；401 / 业务错误照旧显示。
+        const msg = (e && e.message) || '';
+        if (!/^request:fail|^网络错误|timeout|timed out/i.test(msg)) {
+          self.setData({ loading: false, err: msg || '加载失败' });
+          return;
+        }
+        offlineList();
+      });
   },
 
   pickLevel(e) {
@@ -121,6 +150,31 @@ Page({
     const q = '/api/listening?level=' + encodeURIComponent(level) +
       '&file=' + encodeURIComponent(file);
 
+    // 断网：跳过 /api/listening，直接用本地缓存的视频 + 字幕打开播放器。
+    // 老师 2026-12-03 定的口径：断网只播已经缓存的内容，不校验服务端指纹；
+    // 联网恢复后照旧走原逻辑，指纹对不上的旧缓存自动失效。
+    if (app.isOffline()) {
+      const entry = cache.getOfflineEntry(level, file);
+      if (!entry) {
+        self.setData({ loading: false, err: '当前离线，这个视频还没缓存' });
+        return;
+      }
+      self.lastT = -1;
+      self.pending = 0;
+      self.lastSave = 0;
+      self.curVideoFp = entry.videoFp;
+      self.curVideoUrl = ''; // 断网没有远程地址，别触发后台缓存
+      const pos = lsGetPos(level, entry.title);
+      self.setData({
+        loading: false, playing: true, offline: true,
+        title: entry.title, videoUrl: entry.videoPath,
+        cues: entry.cues, note: entry.note,
+        cacheEnabled: false, cacheShowDetail: false,
+        initialTime: pos > 1 ? pos : 0
+      });
+      return;
+    }
+
     // ⚠️ 指纹在响应里，字幕缓存必须等拿到 res.srt_fp 才能判命中。
     // 标题（res.title）也只有服务端有，所以无论如何都要发这一次请求。
     app.request(q, 'GET', {}, true)
@@ -134,6 +188,8 @@ Page({
         self.curVideoFp = videoFp;
         self.curVideoUrl = res.video_url || '';
         self.curVideoSize = res.size || 0; // 服务端给的 COS 大小，下载前算空间用
+        // 顺手记下离线播放要用的元数据（断网时拿不到服务端这些字段）。
+        cache.setVideoMeta(level, file, { title: title, videoFp: videoFp, srtFp: srtFp });
 
         // 字幕：指纹一致才用缓存；不一致（COS 上 SRT 被精校覆盖）就用服务端
         // 的新字幕并覆盖写缓存。没指纹时 getCues/setCues 自动不启用。
@@ -154,6 +210,7 @@ Page({
           cues: cues,
           note: note,
           cacheEnabled: !!videoFp,
+          offline: false,
           // 上次听到哪里：>1 秒才跳（太小没意义），initial-time 交给 video
           initialTime: lsGetPos(level, title) > 1 ? lsGetPos(level, title) : 0
         });
@@ -249,6 +306,8 @@ Page({
   flush() {
     const secs = this.pending || 0;
     this.pending = 0;
+    // 断网不提交（老师定的口径）；进度仍由 lsSetPos 存本地。
+    if (app.isOffline()) return;
     if (secs < 1 || !this.data.curLevel) return;
     app.request('/api/listening/progress', 'POST',
       { level: this.data.curLevel, seconds: Math.round(secs * 10) / 10 }, true)
