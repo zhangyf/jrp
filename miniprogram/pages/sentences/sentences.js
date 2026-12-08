@@ -82,17 +82,43 @@ Page({
     this.applyLocalDraft();
   },
 
-  // 造句原来没有草稿机制。离线要能「答题不丢」，所以输入也落本地队列；
-  // items 复用服务端 DraftItem 的 answer 字段装学生写的句子，mode=sentences。
+  // 草稿回填：本地队列（断网写的）优先，联网再拉服务端那份 —— 跟网页一样，
+  // 手机上写一半、电脑上接着写（反之亦然）。本地 items 也带 prompt 原句指纹。
   applyLocalDraft() {
-    const items = app.offline.localDraftItems(this.data.date, 'sentences');
+    const date = this.data.date;
+    if (!date) return;
+    this.patchDraft(app.offline.localDraftItems(date, 'sentences'));
+    if (app.isOffline()) return;
+    const q = '?mode=sentences&date=' + encodeURIComponent(date);
+    app.request('/api/draft' + q, 'GET', {}, true)
+      .then((res) => {
+        // 断网遗留、还没同步上去的本地草稿优先，别被云端旧内容盖回去。
+        if (app.offline.hasPending(date, 'sentences')) return;
+        this.patchDraft((res && res.draft && res.draft.items) || []);
+      })
+      .catch(() => { /* 读不到草稿 = 没有，不影响练习 */ });
+  },
+
+  // 跟 web/sentence.js 的 loadDraft 同一套：题号对得上、原句却换了就跳过，
+  // 免得上一批写的句子糊到这一批上。answer 字段装的是学生写的句子。
+  patchDraft(items) {
     if (!items || !items.length) return;
     const by = {};
     items.forEach((x) => { by[x.number] = x; });
     const patch = {};
     this.data.items.forEach((it, i) => {
       const x = by[it.number];
-      if (x && x.answer) patch['items[' + i + '].input'] = x.answer;
+      if (!x || (x.prompt && x.prompt !== it.answer)) return;
+      const p = 'items[' + i + '].';
+      if (x.answer) patch[p + 'input'] = x.answer;
+      if (x.unknown) { patch[p + 'graded'] = true; patch[p + 'correct'] = false; }
+      else if (x.manual) { patch[p + 'graded'] = true; patch[p + 'correct'] = true; }
+      else if (x.judge && x.judge.v === 2) {
+        patch[p + 'graded'] = true;
+        patch[p + 'correct'] = !!x.judge.correct;
+        patch[p + 'reason'] = String(x.judge.reason || '');
+      }
+      if (typeof x.tu === 'boolean') patch[p + 'targetUsed'] = x.tu;
     });
     if (Object.keys(patch).length) this.setData(patch);
   },
@@ -104,7 +130,19 @@ Page({
 
   saveLocalDraft() {
     if (!this.data.date || this.data.readOnly) return;
-    const items = this.data.items.map((it) => ({ number: it.number, answer: it.input || '' }));
+    // 字段对齐 web/sentence.js 的 draftItem：prompt 是原句指纹，
+    // 否则小程序上传会整份覆盖掉网页草稿的指纹和判分结论。
+    const items = this.data.items.map((it) => {
+      const x = {
+        number: it.number, answer: it.input || '', prompt: it.answer,
+        unknown: false, manual: false
+      };
+      if (typeof it.targetUsed === 'boolean') x.tu = it.targetUsed;
+      if (it.graded && it.input) {
+        x.judge = { v: 2, correct: !!it.correct, reason: it.reason || '', pv: '' };
+      }
+      return x;
+    });
     app.offline.saveDraft(app, this.data.date, 'sentences', items);
   },
 
