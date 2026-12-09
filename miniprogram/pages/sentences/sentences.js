@@ -146,6 +146,16 @@ Page({
     app.offline.saveDraft(app, this.data.date, 'sentences', items);
   },
 
+  // 跟单词练习一样：提交成功后把服务端草稿和本地副本一起清掉，
+  // 否则下次进来会把已交过的句子又回填出来。
+  clearDraft() {
+    clearTimeout(this._draftTimer);
+    if (!this.data.date) return;
+    const q = '?mode=sentences&date=' + encodeURIComponent(this.data.date);
+    app.request('/api/draft' + q, 'DELETE', {}, true).catch(() => {});
+    app.offline.clearDraft(this.data.date, 'sentences');
+  },
+
   onUnload() {
     clearTimeout(this._draftTimer);
     // 防抖还没触发就离开页面，把最后输入强制落盘 —— 断网尤其不能丢。
@@ -260,8 +270,8 @@ Page({
     }, true)
       .then(() => {
         this.setData({ submitting: false });
-        // 交完就把本地草稿清掉，否则下次断网会把已交的句子又回填出来。
-        app.offline.clearDraft(this.data.date, 'sentences');
+        // 交完清掉服务端 + 本地草稿，否则下次会把已交的句子又回填出来。
+        this.clearDraft();
         const ok = done.filter((it) => it.correct).length;
         wx.showToast({
           title: '提交 ' + done.length + ' 句 · 对 ' + ok + ' 错 ' + (done.length - ok),
