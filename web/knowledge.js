@@ -16,7 +16,9 @@
 // 顶层 function 会覆盖先加载文件里的同名 var（2026-09-21 出过整站白屏事故）。
 
 var knowledge = {
-  lessons: [],   // [1,2,...,21]
+  lessons: [],   // 当前课本的课号 [1,2,...,21]
+  books: [],     // 服务端返回的课本分组 [{id,name,active,lessons}]
+  curBook: '',   // 当前课本 ID；空=旧平铺模式（服务端没有 books 时兼容）
   cur: 0,
   title: '',
   blocks: [],
@@ -29,11 +31,25 @@ var knowledge = {
     if (this.loaded) { this.render(); return; }
     el('kbBody').innerHTML = '<p class="muted">加载中…</p>';
     app.api('/api/knowledge').then(function (d) {
-      self.lessons = (d.lessons || []).map(function (l) { return l.lesson; });
+      var flat = (d.lessons || []).map(function (l) { return l.lesson; });
+      self.books = d.books || [];
+      if (self.books.length) {
+        // 按课本来：先落在一册课本，再在这一册里选课。
+        var lastBook = localStorage.getItem('jrp_kb_book') || '';
+        var pick = null;
+        self.books.forEach(function (b) { if (b.id === lastBook) pick = b; });
+        if (!pick) self.books.forEach(function (b) { if (b.active && !pick) pick = b; });
+        if (!pick) pick = self.books[self.books.length - 1];
+        self.curBook = pick.id;
+        self.lessons = (pick.lessons || []).slice();
+      } else {
+        self.lessons = flat;
+      }
       if (!self.lessons.length) {
         el('kbBody').innerHTML = '<p class="muted">还没有知识点文档</p>';
         return;
       }
+      self.renderBooks();
       self.bind();
       self.loaded = true;
       // 第一次进落在最新一课（当前进度），之后按上次看到的课
@@ -64,6 +80,37 @@ var knowledge = {
     el('kbNext').addEventListener('click', function () { self.step(1); });
   },
 
+  // 课本条：服务端给了 books 才显示，没给就保持原来的平铺课号。
+  renderBooks: function () {
+    var self = this;
+    var box = el('kbBooks');
+    if (!box) return;
+    box.innerHTML = this.books.map(function (b) {
+      return '<button class="kb-n' + (b.id === self.curBook ? ' on' : '') +
+        '" data-book="' + b.id + '">' + esc(b.name) + '</button>';
+    }).join('');
+    Array.prototype.forEach.call(box.querySelectorAll('.kb-n'), function (b) {
+      b.addEventListener('click', function () {
+        if (b.dataset.book !== self.curBook) self.selectBook(b.dataset.book);
+      });
+    });
+  },
+
+  selectBook: function (id) {
+    var self = this;
+    var pick = null;
+    this.books.forEach(function (b) { if (b.id === id) pick = b; });
+    if (!pick) return;
+    this.curBook = id;
+    this.lessons = (pick.lessons || []).slice();
+    localStorage.setItem('jrp_kb_book', id);
+    this.renderBooks();
+    // 上次看的课号若不在这一册，就落到这一册最新一课。
+    var last = parseInt(localStorage.getItem('jrp_kb_lesson') || '', 10);
+    var cur = this.lessons.indexOf(last) >= 0 ? last : this.lessons[this.lessons.length - 1];
+    this.loadLesson(cur);
+  },
+
   loadLesson: function (n) {
     var self = this;
     this.cur = n;
@@ -71,7 +118,9 @@ var knowledge = {
     app.track('kb_lesson');
     el('kbBody').innerHTML = '<p class="muted">加载中…</p>';
     this.msg('');
-    app.api('/api/knowledge?lesson=' + n).then(function (d) {
+    var q = '/api/knowledge?lesson=' + n +
+      (this.curBook ? '&book=' + encodeURIComponent(this.curBook) : '');
+    app.api(q).then(function (d) {
       self.title = d.title || ('第' + n + '课');
       self.blocks = d.blocks || [];
       self.locked = !!d.locked;
@@ -95,7 +144,10 @@ var knowledge = {
     var self = this;
 
     el('kbTitle').textContent = this.title;
-    el('kbCount').textContent = '共 ' + this.lessons.length + ' 课';
+    var bname = '';
+    var self0 = this;
+    this.books.forEach(function (b) { if (b.id === self0.curBook) bname = b.name; });
+    el('kbCount').textContent = (bname ? bname + ' · ' : '') + '共 ' + this.lessons.length + ' 课';
 
     // 课号条：21 个 chip 一行放不下，靠 flex-wrap 自己折行（web 没有 scroll-view）
     el('kbLessons').innerHTML = this.lessons.map(function (n) {

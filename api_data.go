@@ -22,6 +22,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/zhangyf/jrp/internal/books"
 	"github.com/zhangyf/jrp/internal/conjugation"
 	"github.com/zhangyf/jrp/internal/knowledge"
 	"github.com/zhangyf/jrp/internal/review"
@@ -248,20 +249,24 @@ func (s *server) handleKnowledge(w http.ResponseWriter, r *http.Request) {
 
 	type lesson struct {
 		num  int
+		book string
 		name string
 		size int64
 	}
+	bs := books.DefaultBooks()
 	var ls []lesson
 	for _, o := range objs {
-		m := lessonDocRe.FindStringSubmatch(o.Key)
-		if len(m) != 2 {
+		if lessonDocRe.FindStringSubmatch(o.Key) == nil {
 			continue
 		}
-		n, err := strconv.Atoi(m[1])
-		if err != nil {
+		bid, n, ok := books.ParseDocName(o.Key, bs)
+		if !ok {
 			continue
 		}
-		ls = append(ls, lesson{num: n, name: o.Key[strings.LastIndex(o.Key, "/")+1:], size: o.Size})
+		ls = append(ls, lesson{
+			num: n, book: bid,
+			name: o.Key[strings.LastIndex(o.Key, "/")+1:], size: o.Size,
+		})
 	}
 	// 课号必须按数字排：字符串排序会把第 10 课排在第 1 课前面。
 	sort.Slice(ls, func(i, j int) bool { return ls[i].num < ls[j].num })
@@ -275,21 +280,49 @@ func (s *server) handleKnowledge(w http.ResponseWriter, r *http.Request) {
 
 	full := s.knowledgeFullAccess(r, ctx)
 	want := strings.TrimSpace(r.URL.Query().Get("lesson"))
+	// book 只是查询参数，不进 COS key；仍按注册表白名单校验，非法值直接 400。
+	wantBook := strings.TrimSpace(r.URL.Query().Get("book"))
+	if wantBook != "" {
+		if _, ok := books.Find(bs, wantBook); !ok {
+			writeJSON(w, http.StatusBadRequest, map[string]interface{}{
+				"success": false, "error": "没有这套教材：" + wantBook,
+			})
+			return
+		}
+	}
 
 	// 没传 lesson：只回列表（体验版也要能看到有哪些课，才有「登录看全部」的动力）。
+	// lessons 保持原来的平铺结构（旧前端兼容），另加 books 分组供按课本展示。
 	if want == "" {
 		out := make([]map[string]interface{}, 0, len(ls))
 		for _, l := range ls {
 			out = append(out, map[string]interface{}{
 				"lesson": l.num,
+				"book":   l.book,
 				"title":  "第" + strconv.Itoa(l.num) + "课",
 				"size":   l.size,
+			})
+		}
+		groups := make([]map[string]interface{}, 0, len(bs))
+		for _, b := range bs {
+			nums := make([]int, 0)
+			for _, l := range ls {
+				if l.book == b.ID {
+					nums = append(nums, l.num)
+				}
+			}
+			if len(nums) == 0 {
+				continue
+			}
+			groups = append(groups, map[string]interface{}{
+				"id": b.ID, "name": b.Name, "active": b.Active, "lessons": nums,
 			})
 		}
 		writeJSON(w, http.StatusOK, map[string]interface{}{
 			"success": true,
 			"locked":  !full,
 			"lessons": out,
+			"books":   groups,
 		})
 		return
 	}
@@ -303,10 +336,15 @@ func (s *server) handleKnowledge(w http.ResponseWriter, r *http.Request) {
 	}
 	var hit *lesson
 	for i := range ls {
-		if ls[i].num == num {
-			hit = &ls[i]
-			break
+		if ls[i].num != num {
+			continue
 		}
+		// 同课号在不同教材可能撞车；显式指定 book 时只认那一册。
+		if wantBook != "" && ls[i].book != wantBook {
+			continue
+		}
+		hit = &ls[i]
+		break
 	}
 	if hit == nil {
 		writeJSON(w, http.StatusNotFound, map[string]interface{}{
