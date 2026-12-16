@@ -2,6 +2,7 @@ package sentence
 
 import (
 	"fmt"
+	"github.com/zhangyf/jrp/internal/books"
 	"regexp"
 	"sort"
 	"strconv"
@@ -65,6 +66,18 @@ func ResolveLessonDocs(fetch DocFetcher, lesson int) (unit int, basic, applied s
 		return u, name, LessonDocName(u, LessonDocKinds[1]), true
 	}
 	return 0, "", "", false
+}
+
+// ResolveLessonDocsForBook 按 (教材, 课号) 找汇编文档。
+// 现阶段汇编文档名不含教材前缀，所以先校验课号属于该教材的课号段，
+// 再复用 ResolveLessonDocs 的按内容定位；未来第二套教材带前缀时在这里分流。
+func ResolveLessonDocsForBook(fetch DocFetcher, bookID string, lesson int,
+	list []books.Book) (unit int, basic, applied string, ok bool) {
+	b, found := books.Find(list, bookID)
+	if !found || !books.ContainsLesson(b, lesson) {
+		return 0, "", "", false
+	}
+	return ResolveLessonDocs(fetch, lesson)
 }
 
 // LessonDocKind 一份汇编文档对应句库里的哪种来源。

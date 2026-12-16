@@ -1003,6 +1003,7 @@ func ApplyRecord(ctx context.Context, storage *Storage, lang string, input Recor
 	cfg := LangConfigs[lang]
 	in := record.Input{
 		PlanDate:    input.PlanDate,
+		Book:        input.Book,
 		WordResults: input.WordResults,
 		Hard:        input.Hard,
 	}

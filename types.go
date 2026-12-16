@@ -85,6 +85,7 @@ type RecordResult = record.RecordResult
 // SentenceResult —— 造句的间隔重复需要原文才能定位。
 type RecordInput struct {
 	PlanDate        string                    `json:"plan_date"`
+	Book            string                    `json:"book,omitempty"` // 教材 ID，可选；缺省按默认教材
 	Language        string                    `json:"language"`
 	WordResults     []RecordResult            `json:"word_results"`
 	SentenceResults []sentence.SentenceResult `json:"sentence_results"`

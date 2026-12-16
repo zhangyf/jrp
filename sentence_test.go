@@ -515,7 +515,7 @@ func TestResolveAndCollectImport(t *testing.T) {
 	existing := []sentence.BankSentence{
 		{ID: "L19B001", Lesson: "第19课", Source: "基本课文", Type: "original", Answer: "部屋の かぎを 忘れないで ください。"},
 	}
-	unit, list, found := resolveImportDocs(fetch, 19, "")
+	unit, list, found := resolveImportDocs(fetch, 19, "", "")
 	if !found || unit != 5 || len(list) != 2 {
 		t.Fatalf("应定位到两份文档，实际 unit=%d found=%v docs=%d", unit, found, len(list))
 	}

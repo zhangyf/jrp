@@ -3,6 +3,7 @@ package sentence
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/zhangyf/jrp/internal/books"
 	"hash/fnv"
 	"regexp"
 	"sort"
@@ -43,8 +44,9 @@ type SentenceBank struct {
 type BankSentence struct {
 	ID        string `json:"id"`
 	Lesson    string `json:"lesson"`
-	Source    string `json:"source"`     // 基本课文 / 应用课文
-	SourceDoc string `json:"source_doc"` // 出处文档名，供 sentence-lint 校验原文
+	Book      string `json:"book,omitempty"` // 教材 ID；存量缺字段时按课号段回落
+	Source    string `json:"source"`         // 基本课文 / 应用课文
+	SourceDoc string `json:"source_doc"`     // 出处文档名，供 sentence-lint 校验原文
 	Type      string `json:"type"`
 	Prototype string `json:"prototype"`
 	Answer    string `json:"answer"`
@@ -183,7 +185,7 @@ type sentenceCand struct {
 //
 // count: 普通模式 20，纯句子模式 50。
 func BuildSentencePlan(bank *SentenceBank, hist SentenceHistory, wrong *SentenceWrong,
-	today time.Time, count int) []PlanSentence {
+	today time.Time, count int, activeBook ...string) []PlanSentence {
 
 	if bank == nil || count <= 0 {
 		return nil
@@ -252,8 +254,17 @@ func BuildSentencePlan(bank *SentenceBank, hist SentenceHistory, wrong *Sentence
 	// 3. 变形句配额（20 句 → 4 句，50 句 → 10 句）。
 	quota := count / 5
 	var transformed, originals []sentenceCand
+	book := ""
+	if len(activeBook) > 0 {
+		book = activeBook[0]
+	}
 	for _, s := range bank.Sentences {
 		if s.Answer == "" {
+			continue
+		}
+		// active_book 出题：同一天只在一套教材里轮转。存量句子 Book 为空，
+		// 视为默认教材，照样入选，所以不传 activeBook 时行为完全不变。
+		if book != "" && s.Book != "" && s.Book != book {
 			continue
 		}
 		c := sentenceCand{s: s, last: lastSeen[Norm(s.Answer)]}
@@ -282,7 +293,7 @@ func BuildSentencePlan(bank *SentenceBank, hist SentenceHistory, wrong *Sentence
 	byLesson := make(map[string][]sentenceCand)
 	var lessons []string
 	for _, c := range originals {
-		ls := c.s.Lesson
+		ls := books.LessonLabel(c.s.Book, c.s.Lesson)
 		if ls == "" {
 			ls = "未分类"
 		}
@@ -372,6 +383,10 @@ func SortLessons(ls []string) {
 		return n
 	}
 	sort.SliceStable(ls, func(i, j int) bool {
+		bi, bj := books.BookOfLessonLabel(ls[i]), books.BookOfLessonLabel(ls[j])
+		if bi != bj {
+			return bi < bj
+		}
 		ni, nj := num(ls[i]), num(ls[j])
 		if ni != nj {
 			return ni < nj

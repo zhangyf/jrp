@@ -23,6 +23,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/zhangyf/jrp/internal/books"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -773,6 +774,12 @@ func (s *Storage) draftKey(date, mode string) string {
 	return fmt.Sprintf("%s/drafts/draft_%s_%s.json", s.personalBase(), date, mode)
 }
 
+// draftBookKey 未来的按教材分键形态。双读期间只用来「读」，写仍走 draftKey，
+// 回滚或切换教材时旧草稿照样能恢复。
+func (s *Storage) draftBookKey(date, mode, book string) string {
+	return fmt.Sprintf("%s/drafts/draft_%s_%s_%s.json", s.personalBase(), date, mode, book)
+}
+
 // UploadDraft 写草稿。演练模式下不落盘 —— 跟其余 Upload* 保持一致，
 // 这样 --dry-run 验收时能确认「一个字节都没写进 COS」。
 func (s *Storage) UploadDraft(ctx context.Context, d *Draft) error {
@@ -789,7 +796,19 @@ func (s *Storage) UploadDraft(ctx context.Context, d *Draft) error {
 //
 // **不存在、解析失败、日期对不上，一律返回 (nil, nil)** —— 草稿是锦上添花的功能，
 // 读不到就当没有，绝不能因此让整个练习页打不开。
-func (s *Storage) DownloadDraft(ctx context.Context, date, mode string) (*Draft, error) {
+func (s *Storage) DownloadDraft(ctx context.Context, date, mode string, book ...string) (*Draft, error) {
+	// 双读兼容：指定了教材且该教材在注册表里，先看按教材分键的新对象，
+	// 读不到再回落原来的日期+模式键。写路径本期不切，避免动线上数据格式。
+	if len(book) > 0 && book[0] != "" {
+		if _, ok := books.Find(books.DefaultBooks(), book[0]); ok {
+			if data, err := s.store.GetAll(ctx, s.draftBookKey(date, mode, book[0])); err == nil {
+				var bd Draft
+				if jsonUnmarshal(data, &bd) == nil && (bd.Date == "" || bd.Date == date) {
+					return &bd, nil
+				}
+			}
+		}
+	}
 	data, err := s.store.GetAll(ctx, s.draftKey(date, mode))
 	if err != nil {
 		return nil, nil

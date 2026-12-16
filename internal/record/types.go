@@ -14,6 +14,7 @@ type RecordResult struct {
 // 根包薄适配把 RecordInput 转成这里的 Input 再调 Apply。
 type Input struct {
 	PlanDate    string
+	Book        string // 教材 ID；非空时校验 plan 里的 book 一致
 	WordResults []RecordResult
 	Hard        bool
 }

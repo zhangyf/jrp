@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/zhangyf/jrp/internal/books"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -432,6 +433,14 @@ func (s *server) handleRecord(w http.ResponseWriter, r *http.Request, st *Storag
 	if input.Language == "" {
 		input.Language = s.lang
 	}
+	if input.Book != "" {
+		if _, ok := books.Find(books.DefaultBooks(), input.Book); !ok {
+			writeJSON(w, http.StatusBadRequest, map[string]interface{}{
+				"success": false, "error": "没有这套教材：" + input.Book,
+			})
+			return
+		}
+	}
 	// ⚠️ PlanDate 会拼进 COS key（快照 / 造句计划），必须严格校验。
 	planDate, ok := safeDate(input.PlanDate)
 	if !ok {
@@ -779,10 +788,20 @@ func (s *server) handleDraft(w http.ResponseWriter, r *http.Request, st *Storage
 		})
 		return
 	}
+	// book 会拼进双读的 COS key，按注册表白名单校验（date 已有 safeDateParam）。
+	book := strings.ToLower(r.URL.Query().Get("book"))
+	if book != "" {
+		if _, ok := books.Find(books.DefaultBooks(), book); !ok {
+			writeJSON(w, http.StatusBadRequest, map[string]interface{}{
+				"success": false, "error": "没有这套教材：" + book,
+			})
+			return
+		}
+	}
 
 	switch r.Method {
 	case http.MethodGet:
-		d, err := st.DownloadDraft(s.ctx(), date, mode)
+		d, err := st.DownloadDraft(s.ctx(), date, mode, book)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]interface{}{
 				"success": false, "error": err.Error(),

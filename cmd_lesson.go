@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"github.com/zhangyf/jrp/internal/books"
 	"io"
 	"os"
 	"path/filepath"
@@ -60,7 +61,7 @@ type importReport struct {
 
 // resolveImportDocs 找第N课的两份汇编文档（基本课文 + 应用课文）。
 // --doc 指定单份时只抽那一份，kind 按文档名里的「应用课文」判断。
-func resolveImportDocs(fetch sentence.DocFetcher, lesson int, onlyDoc string) (unit int, docs []importDoc, found bool) {
+func resolveImportDocs(fetch sentence.DocFetcher, lesson int, onlyDoc, book string) (unit int, docs []importDoc, found bool) {
 	if onlyDoc != "" {
 		kind := sentence.LessonDocKinds[0]
 		if strings.Contains(onlyDoc, "应用课文") {
@@ -68,7 +69,14 @@ func resolveImportDocs(fetch sentence.DocFetcher, lesson int, onlyDoc string) (u
 		}
 		return sentence.UnitOfLesson(lesson), []importDoc{{Name: onlyDoc, Kind: kind}}, true
 	}
-	u, basic, applied, ok := sentence.ResolveLessonDocs(fetch, lesson)
+	var u int
+	var basic, applied string
+	var ok bool
+	if book != "" {
+		u, basic, applied, ok = sentence.ResolveLessonDocsForBook(fetch, book, lesson, books.DefaultBooks())
+	} else {
+		u, basic, applied, ok = sentence.ResolveLessonDocs(fetch, lesson)
+	}
 	if !ok {
 		return sentence.UnitOfLesson(lesson), nil, false
 	}
@@ -133,7 +141,7 @@ func autoImportLessons(ctx context.Context, storage *Storage, lessons []int, see
 	all := make([]sentence.BankSentence, 0, len(bank.Sentences))
 	all = append(all, bank.Sentences...)
 	for _, ln := range lessons {
-		_, docs, found := resolveImportDocs(fetch, ln, "")
+		_, docs, found := resolveImportDocs(fetch, ln, "", "")
 		if !found {
 			continue
 		}
@@ -173,7 +181,14 @@ func runSentenceImport(fs *flag.FlagSet, lang string) {
 	lesson := fs.Int("lesson", 0, "课号，如 19")
 	apply := fs.Bool("apply", false, "真的写回句库（默认只干跑预览）")
 	docName := fs.String("doc", "", "自定义汇编文档名（默认按课号自动找第N单元的两份）")
+	bookFlag := fs.String("book", "", "教材 ID（默认按课号回落）")
 	_ = fs.Parse(cmdArgs)
+	if *bookFlag != "" {
+		if _, ok := books.Find(books.DefaultBooks(), *bookFlag); !ok {
+			fmt.Fprintf(os.Stderr, "Error: 没有这套教材：%s\n", *bookFlag)
+			os.Exit(1)
+		}
+	}
 
 	if *lesson <= 0 && *docName == "" {
 		fmt.Fprintf(os.Stderr, "Error: 需要 --lesson N（或 --doc 指定单份文档）\n")
@@ -194,7 +209,7 @@ func runSentenceImport(fs *flag.FlagSet, lang string) {
 	}
 
 	fetch := cosFetcher(ctx, storage, nil)
-	unit, docs, found := resolveImportDocs(fetch, *lesson, *docName)
+	unit, docs, found := resolveImportDocs(fetch, *lesson, *docName, *bookFlag)
 	if !found {
 		outputResult(map[string]interface{}{
 			"success":   true,
@@ -218,6 +233,7 @@ func runSentenceImport(fs *flag.FlagSet, lang string) {
 		"command":     "sentence-import",
 		"language":    lang,
 		"lesson":      *lesson,
+		"book":        *bookFlag,
 		"unit":        unit,
 		"dry_run":     !*apply,
 		"bank_before": len(bank.Sentences),
@@ -268,7 +284,14 @@ func runSentenceImport(fs *flag.FlagSet, lang string) {
 func runLessonStatus(fs *flag.FlagSet, lang string) {
 	lesson := fs.Int("lesson", 0, "课号，如 19")
 	all := fs.Bool("all", false, "扫描全部课号，列出哪些课不齐")
+	bookFlag := fs.String("book", "", "教材 ID（默认按课号回落）")
 	_ = fs.Parse(cmdArgs)
+	if *bookFlag != "" {
+		if _, ok := books.Find(books.DefaultBooks(), *bookFlag); !ok {
+			fmt.Fprintf(os.Stderr, "Error: 没有这套教材：%s\n", *bookFlag)
+			os.Exit(1)
+		}
+	}
 
 	if *lesson <= 0 && !*all {
 		fmt.Fprintf(os.Stderr, "Error: 需要 --lesson N 或 --all\n")
@@ -282,7 +305,7 @@ func runLessonStatus(fs *flag.FlagSet, lang string) {
 	}
 	ctx := context.Background()
 
-	src, err := newLessonStatusSource(ctx, storage, lang)
+	src, err := newLessonStatusSource(ctx, storage, lang, *bookFlag)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
@@ -345,6 +368,7 @@ type bankStatus struct {
 
 type lessonStatusReport struct {
 	Lesson       int             `json:"lesson"`
+	Book         string          `json:"book,omitempty"`
 	Unit         int             `json:"unit"`
 	Ready        bool            `json:"ready"`
 	Missing      []string        `json:"missing"`
@@ -361,19 +385,23 @@ type lessonStatusSource struct {
 	storage   *Storage
 	ctx       context.Context
 	lang      string
+	book      string            // 指定教材时按 (book, lesson) 定位文档
 	knowledge []string          // COS 上所有知识点/汇编文档名
 	docs      map[string]string // 文档名 → 内容（下载失败不进 map）
 	bank      *sentence.SentenceBank
 	words     map[int]int // 课号 → 档案里的词数
 }
 
-func newLessonStatusSource(ctx context.Context, storage *Storage, lang string) (*lessonStatusSource, error) {
+func newLessonStatusSource(ctx context.Context, storage *Storage, lang string, book ...string) (*lessonStatusSource, error) {
 	s := &lessonStatusSource{
 		storage: storage,
 		ctx:     ctx,
 		lang:    lang,
 		docs:    map[string]string{},
 		words:   map[int]int{},
+	}
+	if len(book) > 0 {
+		s.book = book[0]
 	}
 
 	objs, err := storage.ListKnowledge(ctx)
@@ -464,13 +492,20 @@ func (s *lessonStatusSource) docStatus(name string, lesson int) lessonDocStatus 
 }
 
 func (s *lessonStatusSource) report(lesson int) lessonStatusReport {
-	r := lessonStatusReport{Lesson: lesson}
+	r := lessonStatusReport{Lesson: lesson, Book: s.book}
 	label := sentence.LessonLabelOf(lesson)
 
 	r.KnowledgeDoc = s.hasKnowledgeDoc(lesson, "知识点")
 
 	// 单元与课的对应关系不固定（第3单元塞了7-12课），按内容定位而不是按算术。
-	unit, basic, applied, found := sentence.ResolveLessonDocs(s.fetchDoc, lesson)
+	var unit int
+	var basic, applied string
+	var found bool
+	if s.book != "" {
+		unit, basic, applied, found = sentence.ResolveLessonDocsForBook(s.fetchDoc, s.book, lesson, books.DefaultBooks())
+	} else {
+		unit, basic, applied, found = sentence.ResolveLessonDocs(s.fetchDoc, lesson)
+	}
 	r.Unit = unit
 	if r.Unit <= 0 {
 		r.Unit = sentence.UnitOfLesson(lesson) // 没定位到就显示按 4 课一单元猜的，至少不是 0

@@ -12,8 +12,12 @@
 package plan
 
 import (
+	"regexp"
 	"sort"
+	"strconv"
 	"time"
+
+	"github.com/zhangyf/jrp/internal/books"
 
 	"github.com/zhangyf/jrp/internal/archive"
 	"github.com/zhangyf/jrp/internal/offline"
@@ -70,6 +74,7 @@ func BuildDuePlan(arc *archive.Archive, lang string, targetDate time.Time, hold 
 	for i, w := range dueWords {
 		p.Words = append(p.Words, offline.PlanWord{
 			Number:     i + 1,
+			Book:       books.ForLesson(books.DefaultBooks(), groupLessonNum(w.Group)).ID,
 			Word:       w.Word,
 			Definition: w.Definition,
 			Group:      w.Group,
@@ -154,4 +159,19 @@ func BuildHardPlan(arc *archive.Archive, lang string, targetDate time.Time,
 		})
 	}
 	return p
+}
+
+// groupLessonNum 从「第11课 生词表（8/11）」里提课号，供教材回落用。
+var groupLessonRe = regexp.MustCompile(`第(\d+)课`)
+
+func groupLessonNum(group string) int {
+	m := groupLessonRe.FindStringSubmatch(group)
+	if len(m) != 2 {
+		return 0
+	}
+	n, err := strconv.Atoi(m[1])
+	if err != nil {
+		return 0
+	}
+	return n
 }

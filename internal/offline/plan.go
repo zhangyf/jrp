@@ -21,6 +21,7 @@ import "github.com/zhangyf/jrp/internal/sentence"
 // word always has at least one error, but ReviewCount/Accuracy must survive.
 type PlanWord struct {
 	Number      int      `json:"number"`
+	Book        string   `json:"book,omitempty"` // 教材 ID；存量 plan 无此字段
 	Word        string   `json:"word"`
 	Definition  string   `json:"definition"`
 	Group       string   `json:"group"`

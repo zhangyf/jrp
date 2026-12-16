@@ -109,3 +109,18 @@ func LessonLabel(bookID, lesson string) string {
 	}
 	return bookID + "/" + lesson
 }
+
+// BookOfLessonLabel 从复合课名里取教材 ID：「nj3_up/第11课」→「nj3_up」，
+// 存量「第11课」返回空串（调用方按默认教材处理）。
+func BookOfLessonLabel(label string) string {
+	if i := strings.Index(label, "/"); i > 0 {
+		return label[:i]
+	}
+	return ""
+}
+
+// ContainsLesson 这套教材是否包含该课号。CLI 用它挡住跨教材的误查：
+// --book nj3_up --lesson 26 不该去翻上册的汇编文档。
+func ContainsLesson(b Book, lesson int) bool {
+	return lesson >= b.LessonFrom && lesson <= b.LessonTo
+}

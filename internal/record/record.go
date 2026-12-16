@@ -34,6 +34,15 @@ func Apply(ctx context.Context, arcStore ArchiveStore, planStore PlanStore, lang
 	if err != nil {
 		return nil, fmt.Errorf("downloading plan for date %s (hard=%v): %w", in.PlanDate, in.Hard, err)
 	}
+	// 题号映射加 book：提交声明了教材时，plan 里带 book 的题必须同属一册，
+	// 否则两套教材的 number 会串号。存量 plan 没有 book 字段，跳过校验（零迁移）。
+	if in.Book != "" && plan != nil {
+		for _, w := range plan.Words {
+			if w.Book != "" && w.Book != in.Book {
+				return nil, fmt.Errorf("教材不一致：提交 %s，plan 第 %d 题属于 %s", in.Book, w.Number, w.Book)
+			}
+		}
+	}
 
 	data, oldFilename, err := arcStore.DownloadLatestArchive(ctx)
 	if err != nil {
