@@ -171,6 +171,39 @@ Page({
     this.scheduleDraft();
   },
 
+  // 输入框失焦 → 自动判当前这一条。触发方式跟 web 的回车不同（小程序 textarea
+  // 没有 confirm），判分口径对齐 web/sentence.js 的 grade(i)：空输入/已判/离线/
+  // 试用态不判；服务端字面一致直接判对、不一致才问模型；结论回来前改过字就丢弃；
+  // 结论写进草稿，刷新回来还是同一个结论。
+  onBlur(e) {
+    const i = e.currentTarget.dataset.index;
+    this.gradeOne(i);
+  },
+
+  gradeOne(i) {
+    if (app.isOffline() || trial.locked(this) || this.data.readOnly) return Promise.resolve();
+    const it = this.data.items[i];
+    if (!it) return Promise.resolve();
+    const snapshot = (it.input || '').trim();
+    if (!snapshot || it.graded) return Promise.resolve();
+    return app.request('/api/judge-sentence', 'POST', {
+      answer: it.answer, chinese: it.chinese, input: snapshot
+    }, true).then((res) => {
+      const cur = this.data.items[i];
+      // 铁律：换了题或改了字，旧结论一律丢弃，绝不糊到新句子上。
+      if (!cur || cur.answer !== it.answer || (cur.input || '').trim() !== snapshot) return;
+      const p = 'items[' + i + '].';
+      const patch = {};
+      patch[p + 'graded'] = true;
+      patch[p + 'correct'] = !!res.correct;
+      patch[p + 'reason'] = res.reason || '';
+      patch[p + 'targetUsed'] =
+        (typeof res.target_used === 'boolean') ? res.target_used : null;
+      this.setData(patch);
+      this.saveLocalDraft();
+    }).catch(() => {});   // 判不出来不打断练习，按草稿里的输入继续
+  },
+
   grade() {
     // 离线态不判句（老师 2026-12-03 定的口径），输入已经落在本地草稿里。
     if (app.isOffline()) {
@@ -213,6 +246,8 @@ Page({
       });
       patch.grading = false;
       this.setData(patch);
+      // 结论跟着草稿走（跟 web 一致），刷新回来判定不漂移。
+      this.saveLocalDraft();
     });
   },
 

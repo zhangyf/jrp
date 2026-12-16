@@ -27,7 +27,8 @@
               value="{{item.input}}"
               disabled="{{item.graded}}"
               data-index="{{index}}"
-              bindinput="onInput" />
+              bindinput="onInput"
+              bindblur="onBlur" />
 
     <view class="flag" wx:if="{{item.graded}}">{{item.correct ? '✓ 对' : '✗ 错'}}</view>
     <view class="reason" wx:if="{{item.graded && item.reason}}">{{item.reason}}</view>
