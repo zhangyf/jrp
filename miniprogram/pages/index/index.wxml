@@ -78,10 +78,10 @@
       <view class="tile-title">词汇总表</view>
       <view class="tile-desc">查词 · 看掌握情况</view>
     </view>
-    <!-- 新标日III知识点：按课看知识点总结（2026-11-03）。未登录每课只看开头一部分 -->
+    <!-- 知识点：按课本、按课看知识点总结（2026-11-03）。未登录每课只看开头一部分 -->
     <view class="tile t-kno" data-mode="knowledge" bindtap="go" hover-class="tile-press">
       <view class="tile-title">知识点</view>
-      <view class="tile-desc">新标日III · 按课查</view>
+      <view class="tile-desc">按课本 · 按课查</view>
     </view>
     <!-- 听力：视频 + 字幕逐句高亮（2026-11-05）。未登录锁住，点了弹登录 -->
     <view class="tile t-listen" data-mode="listening" bindtap="go" hover-class="tile-press">
