@@ -18,6 +18,7 @@ const app = getApp();
 const trial = require('../../utils/trial.js');
 const tableMerge = require('./table-merge.js');
 const LAST_KEY = 'jrp_k_lesson'; // 记住上次看到第几课，下次进来直接落在那儿
+const BOOK_KEY = 'jrp_k_book';   // 记住上次选的课本 ID
 
 // prepBlocks 给有序列表补序号、给表格算合并坐标。
 // ⚠️ 别在 WXML 里写 `index + 1 + '.'` —— WXML 表达式的运算支持很有限，
@@ -41,7 +42,11 @@ function prepBlocks(blocks) {
 
 Page({
   data: {
-    lessons: [],   // [1,2,...,21]
+    lessons: [],   // 当前课本的课号 [1,2,...,21]
+    books: [],     // 服务端返回的课本分组 [{id,name,active,lessons}]
+    curBook: '',   // 当前课本 ID；空=旧平铺模式（服务端没有 books 时兼容）
+    bookName: '',  // 当前课本名
+    hdSub: '',     // 副标题（WXML 不做字符串拼接，JS 里算好）
     cur: 0,
     title: '',
     blocks: [],
@@ -71,7 +76,21 @@ Page({
     const self = this;
     app.request('/api/knowledge', 'GET', {}, true)
       .then((res) => {
-        const lessons = (res.lessons || []).map((l) => l.lesson);
+        const flat = (res.lessons || []).map((l) => l.lesson);
+        const books = res.books || [];
+        let lessons = flat;
+        let curBook = '';
+        let bookName = '';
+        if (books.length) {
+          // 按课本来：先落在一册课本，再在这一册里选课。
+          const lastBook = wx.getStorageSync(BOOK_KEY) || '';
+          let pick = books.filter((b) => b.id === lastBook)[0];
+          if (!pick) pick = books.filter((b) => b.active)[0];
+          if (!pick) pick = books[books.length - 1];
+          curBook = pick.id;
+          bookName = pick.name || '';
+          lessons = (pick.lessons || []).slice();
+        }
         if (!lessons.length) {
           self.setData({ loading: false, err: '还没有知识点文档' });
           return;
@@ -79,7 +98,10 @@ Page({
         // 第一次进落在课上最新那一课（当前进度），之后按上次看的课。
         const last = wx.getStorageSync(LAST_KEY);
         const cur = lessons.indexOf(last) >= 0 ? last : lessons[lessons.length - 1];
-        self.setData({ lessons: lessons, cur: cur }, () => self.loadLesson(cur));
+        self.setData({ books: books, curBook: curBook, bookName: bookName,
+          hdSub: (bookName ? bookName + ' · ' : '') + '共 ' + lessons.length + ' 课',
+          lessons: lessons, cur: cur },
+          () => self.loadLesson(cur));
       })
       .catch((e) => self.setData({ loading: false, err: e.message || '加载失败' }));
   },
@@ -88,7 +110,9 @@ Page({
     const self = this;
     this.setData({ loading: true, err: '', cur: n });
     wx.setStorageSync(LAST_KEY, n);
-    app.request('/api/knowledge?lesson=' + n, 'GET', {}, true)
+    const q = '/api/knowledge?lesson=' + n +
+      (this.data.curBook ? '&book=' + encodeURIComponent(this.data.curBook) : '');
+    app.request(q, 'GET', {}, true)
       .then((res) => {
         const blocks = prepBlocks(res.blocks || []);
         self.setData({
@@ -100,6 +124,23 @@ Page({
         });
       })
       .catch((e) => self.setData({ loading: false, err: e.message || '加载失败' }));
+  },
+
+  // 切课本：课号条联动，落在这一册上次看过的课（不在就落最新一课）。
+  pickBook(e) {
+    const id = e.currentTarget.dataset.book;
+    if (id === this.data.curBook) return;
+    const pick = this.data.books.filter((b) => b.id === id)[0];
+    if (!pick) return;
+    const lessons = (pick.lessons || []).slice();
+    const last = wx.getStorageSync(LAST_KEY);
+    const cur = lessons.indexOf(last) >= 0 ? last : lessons[lessons.length - 1];
+    wx.setStorageSync(BOOK_KEY, id);
+    wx.pageScrollTo({ scrollTop: 0, duration: 0 });
+    this.setData({ curBook: id, bookName: pick.name || '',
+      hdSub: (pick.name ? pick.name + ' · ' : '') + '共 ' + lessons.length + ' 课',
+      lessons: lessons, cur: cur },
+      () => this.loadLesson(cur));
   },
 
   pick(e) {

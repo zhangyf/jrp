@@ -2,8 +2,14 @@
   <view class="hd">
     <view class="hd-row">
       <text class="hd-title">新标日III知识点</text>
-      <text class="hd-sub" wx:if="{{lessons.length}}">共 {{lessons.length}} 课</text>
+      <text class="hd-sub" wx:if="{{lessons.length}}">{{hdSub}}</text>
     </view>
+    <!-- 课本条：服务端给了 books 才显示，没给就保持原来的平铺课号 -->
+    <scroll-view class="chips" scroll-x enable-flex wx:if="{{books.length}}">
+      <view class="chip {{item.id === curBook ? 'on' : ''}}"
+            wx:for="{{books}}" wx:key="id"
+            data-book="{{item.id}}" bindtap="pickBook">{{item.name}}</view>
+    </scroll-view>
     <!-- 课号横条：21 个 chip 一行放不下，横向滚 -->
     <scroll-view class="chips" scroll-x enable-flex>
       <view class="chip {{item === cur ? 'on' : ''}}"
