@@ -106,7 +106,8 @@
   </block>
 
   <!-- 内置构建码：两种登录态都显示，浅色小字，用来判断当前跑的是哪份代码 -->
-  <view class="buildcode">{{codeVersion}}</view>
+  <!-- 连点 5 次 = debug 重放首次登录引导（老师已登录过，平时看不到那层） -->
+  <view class="buildcode" bindtap="onBuildCodeTap">{{codeVersion}}</view>
 
   <!-- 首次登录引导：四周压黑，只把「还没设置学习计划」那条留亮，手指一直指着它。
        点亮的区域直接进设置页；点别处关掉并记住，不再弹。 -->

@@ -115,9 +115,29 @@ Page({
     q.exec();
   },
 
+  // debug：连点底部构建码 5 次，强制重放引导蒙层。
+  // 绕开「只弹一次」标记，并临时把提示条摆出来给蒙层高亮；关掉后恢复原状。
+  onBuildCodeTap() {
+    const now = Date.now();
+    if (now - (this._lastTap || 0) > 800) this._tapCount = 0;
+    this._lastTap = now;
+    this._tapCount = (this._tapCount || 0) + 1;
+    if (this._tapCount < 5) return;
+    this._tapCount = 0;
+    this._coachForced = true;
+    this._coachPrevNeed = this.data.needSettings;
+    this.setData({ needSettings: true }, () => {
+      wx.removeStorageSync(GUIDE_KEY);
+      this.maybeCoach();
+    });
+  },
+
   closeCoach() {
     wx.setStorageSync(GUIDE_KEY, 1);
-    this.setData({ coachShow: false });
+    const patch = { coachShow: false };
+    if (this._coachForced) patch.needSettings = !!this._coachPrevNeed;
+    this._coachForced = false;
+    this.setData(patch);
   },
 
   goSettingsFromCoach() {
