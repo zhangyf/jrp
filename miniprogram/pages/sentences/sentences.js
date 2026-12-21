@@ -69,6 +69,7 @@ Page({
     const items = list.map((s, i) => ({
       number: s.number || i + 1,
       chinese: s.chinese || '',
+      note: s.note || '',    // 题面说明（语体等），只展示不判分
       answer: s.answer || '', // 原句，提交时用来定位
       input: '',
       correct: false,

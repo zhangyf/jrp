@@ -51,6 +51,10 @@ type BankSentence struct {
 	Prototype string `json:"prototype"`
 	Answer    string `json:"answer"`
 	Chinese   string `json:"chinese"`
+
+	// Note 题面上的一行说明（目前标「礼貌体/普通体」，以后可放别的说明）。
+	// 只做展示，不参与判分、不参与去重。
+	Note string `json:"note,omitempty"`
 }
 
 // ---------- 轮换状态 ----------
@@ -371,7 +375,7 @@ func BuildSentencePlan(bank *SentenceBank, hist SentenceHistory, wrong *Sentence
 
 	out := make([]PlanSentence, 0, len(picked))
 	for i, s := range picked {
-		out = append(out, PlanSentence{Number: i + 1, Chinese: s.Chinese, Answer: s.Answer})
+		out = append(out, PlanSentence{Number: i + 1, Chinese: s.Chinese, Answer: s.Answer, Note: s.Note})
 	}
 	return out
 }

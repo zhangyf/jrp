@@ -270,6 +270,12 @@ button:disabled { opacity: .5; cursor: default; }
   margin-bottom: 8px;
 }
 .sentence-item .cn { font-size: 15px; }
+/* 题面说明：语体等，比中文提示弱一档，别抢题目本身 */
+.sentence-item .hint {
+  display: inline-block; margin: 4px 0 0 20px; padding: 2px 8px;
+  border-radius: 4px; background: #f0f7f2; color: #2f6f4f;
+  font-size: 12px;
+}
 .sentence-item .row { margin-top: 6px; }
 .sentence-item input[type=text] { font-size: 16px; padding: 6px 10px; }
 .sentence-item .ans { font-size: 14px; margin-top: 6px; word-break: break-all; }

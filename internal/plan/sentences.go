@@ -91,6 +91,7 @@ func ComposeSentences(ctx context.Context, store SentenceStore, meta Meta, p Par
 			Number:  len(out) + 1,
 			Chinese: e.Chinese,
 			Answer:  e.Answer,
+			Note:    e.Note,
 		})
 	}
 	res.Sentences = out

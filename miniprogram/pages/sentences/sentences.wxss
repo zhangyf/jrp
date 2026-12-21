@@ -69,6 +69,17 @@
   font-weight: 500;
 }
 
+/* 题面说明：比中文提示小一号、弱一档，别抢题目本身 */
+.hint {
+  margin: 8rpx 0 0 52rpx;
+  padding: 4rpx 14rpx;
+  align-self: flex-start;
+  border-radius: 6rpx;
+  background: #f0f7f2;
+  font-size: 24rpx;
+  color: #2f6f4f;
+}
+
 .reason {
   margin-top: 8rpx;
   font-size: 25rpx;

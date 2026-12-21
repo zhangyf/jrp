@@ -16,6 +16,8 @@
       <text class="num">{{item.number}}</text>
       <text class="cn">{{item.chinese}}</text>
     </view>
+    <!-- 题面说明：目前标「礼貌体/普通体」，以后可放别的说明 -->
+    <view class="hint" wx:if="{{item.note}}">{{item.note}}</view>
 
     <!-- ⚠️ 不用 auto-height：textarea 是原生组件，auto-height 首帧按默认尺寸渲染，
          等异步测量完才缩回去 —— 老师看到的「刚进去特别宽、几秒后恢复」就是它。

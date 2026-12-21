@@ -40,7 +40,7 @@ var sentence = {
     app.api('/api/plan?mode=sentences').then(function (d) {
       self.date = d.date;
       self.items = (d.sentences || []).map(function (s) {
-        return { number: s.number, chinese: s.chinese, answer: s.answer,
+        return { number: s.number, chinese: s.chinese, note: s.note || '', answer: s.answer,
                  input: '', correct: null, unknown: false, manual: false,
                  llm: false, llmReason: '', judging: false, pv: '' };
       });
@@ -56,6 +56,7 @@ var sentence = {
         return '<div class="sentence-item" id="si-' + i + '">' +
           '<div class="cn"><b>' + s.number + '.</b> ' + esc(s.chinese) +
           '<button class="unk" data-i="' + i + '" aria-pressed="false">不会</button></div>' +
+          (s.note ? '<div class="hint">' + esc(s.note) + '</div>' : '') +
           '<div class="row"><input type="text" data-i="' + i + '" autocomplete="off" spellcheck="false" placeholder="写日文，回车提交"></div>' +
           '<div class="ans"></div>' +
           '</div>';

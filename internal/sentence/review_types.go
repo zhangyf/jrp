@@ -26,6 +26,9 @@ type ReviewSentence struct {
 	PrototypeID string `json:"prototype_id"`
 	Answer      string `json:"answer"`
 	Chinese     string `json:"chinese"`
+
+	// Note 题面说明，跟 BankSentence.Note 同一个口径（目前是语体）。
+	Note string `json:"note,omitempty"`
 }
 
 // ProtoSuggest 给待补词推荐的原型句骨架（sentence-review-todo 的 JSON 输出）。
