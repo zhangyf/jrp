@@ -458,12 +458,20 @@ Knowledge base IDs:
              jrp --lang ja sentence-review-bank --merge new.json  # 只追加（按锚点词/句子去重，补批用这个）
              jrp --lang ja sentence-review-bank --file all.json   # 全量覆盖
              ```
-             `--merge` 上传前体检：**致命（阻断上传）**—— 锚点词不在档案里、原型句不在
+             `--merge` 上传前体检：**致命（阻断上传）**—— 锚点词不在档案 / 共享教材词表
+             `configs/word_bank.json` 里（2026-12-21 学习计划分层后取两份并集）、原型句不在
              主句库里、answer 跟课本原文一模一样、id 重复；**只提醒**—— 变形句跟原型句的
              空格分段数不一致（多半是助词被改动了，人看一眼）。
              `id` / `source` / `source_doc` / `prototype_id` / `type` 都能按原型句自动补，
              写的时候只给 `word / pos / lesson / prototype / answer / chinese` 就够。
              id 从现有最大号往后编（R309、R310…）。
+             ⚠️ **造句按学习进度出题（2026-12-21 老师定）**：基础 20 句课本原文与
+             回炉 20 句变形句，都按个人 `configs/study_plan.json` 的 `Lesson`（学到哪课）
+             缩池（`LimitByLesson` / `LimitReviewByLesson`），`lesson` 超过进度的句子
+             不进候选；提不出课号的「单元末 / 空课号」保留。`MaxLesson=0` 只用于
+             CLI `sentence-preview` 等老调用点（不限制），别拿 CLI 预检结果当线上进度结果。
+             新架构下词条唯一来源是共享教材词表，词按课发进个人档案后成为 weak 词，
+             弱词通道会优先把这一课的变形句挑出来。
            - **2026-11-03 补批实况**：`sentence-review-todo` 报 missing=89（qualified 286 /
              covered 197），一次补满 → 句库 **397 条**、missing 归零。
              ⚠️ 句库自 2026-10-10 那批之后一直没补 —— **它不会自动加新词**，
