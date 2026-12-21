@@ -73,6 +73,13 @@ Page({
       .then((d) => {
         this.apply(d);
         this.setData({ msg: '已保存，明天出题按新设置来。' });
+        // 提醒入口：以后想改教材或每天背多少词，回首页「学习计划」就行。
+        wx.showModal({
+          title: '设置好了',
+          content: '明天出题按新设置来。以后想改教材或每天背多少个新词，点首页的「学习计划」就能改。',
+          showCancel: false,
+          confirmText: '知道了'
+        });
       })
       .catch((e) => this.setData({ msg: '保存失败：' + (e.message || '网络错误') }));
   }

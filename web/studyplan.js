@@ -107,7 +107,7 @@ var jrpStudyPlan = {
       body: JSON.stringify({ books: books, daily_new: n })
     }).then(function (d) {
       self.apply(d);
-      msg.textContent = '已保存，明天出题按新设置来。';
+      msg.textContent = '已保存，明天出题按新设置来。以后想改教材或每天背多少个新词，点顶部「学习计划」就能改。';
       var notice = el('spNotice');
       if (notice) notice.classList.add('hidden');
       app.track('study_plan_save');
