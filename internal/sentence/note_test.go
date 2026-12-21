@@ -28,3 +28,30 @@ func TestNotePassesThrough(t *testing.T) {
 		t.Fatalf("缩句池后说明丢了: %+v", pool.Sentences)
 	}
 }
+
+// 错句强制插入的伪句也能从句库按原句找回说明。
+func TestForcedWrongSentenceKeepsNote(t *testing.T) {
+	today := time.Date(2026, 12, 21, 0, 0, 0, 0, time.Local)
+	bank := &SentenceBank{Sentences: []BankSentence{
+		{ID: "1", Lesson: "第1课", Answer: "あ", Chinese: "A", Note: "普通体"},
+	}}
+	wrong := &SentenceWrong{Sentences: []WrongSentence{
+		{Answer: "あ", Chinese: "A", Status: "open", NextDue: "2026-12-20"},
+	}}
+	out := BuildSentencePlan(bank, SentenceHistory{}, wrong, today, 1)
+	if len(out) == 0 || out[0].Note != "普通体" {
+		t.Fatalf("错句说明丢了: %+v", out)
+	}
+}
+
+// 回炉变形句加餐也要带说明（今天造句第 1 句就是这类）。
+func TestReviewNotePassesThrough(t *testing.T) {
+	today := time.Date(2026, 12, 21, 0, 0, 0, 0, time.Local)
+	rb := &ReviewBank{Sentences: []ReviewSentence{
+		{ID: "R1", Word: "あ", Answer: "あ。", Chinese: "A", Note: "普通体"},
+	}}
+	out := BuildReviewSentences(rb, SentenceHistory{}, nil, today, 1, nil, 0, nil, 0)
+	if len(out) != 1 || out[0].Note != "普通体" {
+		t.Fatalf("回炉加餐说明丢了: %+v", out)
+	}
+}

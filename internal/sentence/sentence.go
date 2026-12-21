@@ -232,6 +232,15 @@ func BuildSentencePlan(bank *SentenceBank, hist SentenceHistory, wrong *Sentence
 	}
 
 	// 1. 错句强制插入：status=open 且 next_due <= 今天，不受 7 天去重限制。
+	// 错句表只记 answer/chinese，说明回句库按归一化后的原句查一下带上。
+	noteByNorm := map[string]string{}
+	for _, s := range bank.Sentences {
+		if s.Note != "" {
+			if n := Norm(s.Answer); n != "" {
+				noteByNorm[n] = s.Note
+			}
+		}
+	}
 	var forced []BankSentence
 	if wrong != nil {
 		for _, w := range wrong.Sentences {
@@ -247,6 +256,7 @@ func BuildSentencePlan(bank *SentenceBank, hist SentenceHistory, wrong *Sentence
 				forced = append(forced, BankSentence{
 					ID: "wrong-" + w.Answer, Lesson: "", Type: "original",
 					Answer: w.Answer, Chinese: w.Chinese,
+					Note: noteByNorm[Norm(w.Answer)],
 				})
 			}
 		}

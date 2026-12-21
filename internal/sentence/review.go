@@ -255,6 +255,7 @@ func buildReviewSentences(bank *ReviewBank, hist SentenceHistory, arc *archive.A
 				Prototype: c.s.Prototype,
 				Answer:    c.s.Answer,
 				Chinese:   c.s.Chinese,
+				Note:      c.s.Note,
 			})
 			added++
 		}
