@@ -5,6 +5,7 @@
 
 const app = getApp();
 const version = require('../../utils/version.js');
+const GUIDE_KEY = 'jrp_settings_guide_seen'; // 首次登录引导只弹一次
 
 Page({
   data: {
@@ -16,6 +17,8 @@ Page({
     message: '',
     busy: false, // 正在登录，防止连点
     needSettings: false, // 还没设置学习计划（体验版返回固定设置，不会亮）
+    coachShow: false,    // 首次登录引导蒙层
+    coach: { top: 0, left: 0, width: 0, height: 0, bodyTop: 0 },
     // 自定义导航栏（原生导航栏放不了图片，logo 画在自己画的导航里）
     statusBarH: 20,
     navH: 44,
@@ -50,11 +53,13 @@ Page({
       logged: !!g.logged, role: g.role || '', trial: trial,
       pending: !!g.pending, daysLeft: g.daysLeft || 0
     });
+    // 登录成功后 app 会广播身份，这里跟着刷一次设置状态 —— 引导蒙层
+    // 就是靠这条路径在「刚登录完」弹出来的，不用等下次切回首页。
+    this.checkSettings();
   },
 
   onShow() {
     this.syncTrial();
-    this.checkSettings();
 
     // 自定义 tabBar 每个页面各一份实例，切回来时要告诉它「现在是我在前面」。
     if (typeof this.getTabBar === 'function' && this.getTabBar()) {
@@ -84,11 +89,40 @@ Page({
 
   // 没设置过学习计划才亮提示条，不拦出题（服务端按默认值照常发词）。
   checkSettings() {
-    if (!app.globalData.token) return;
+    if (!app.globalData.token || this._checking) return;
+    this._checking = true;
     app.request('/api/study-plan', 'GET', {}, true).then((d) => {
       const st = d.settings || {};
-      this.setData({ needSettings: !(st.books && st.books.length) });
-    }).catch(() => { /* 拉不到就别打扰，出题照旧 */ });
+      const unset = !(st.books && st.books.length);
+      this.setData({ needSettings: unset }, () => { if (unset) this.maybeCoach(); });
+    }).catch(() => { /* 拉不到就别打扰，出题照旧 */ })
+      .then(() => { this._checking = false; });
+  },
+
+  // 首次真实登录、且还没设置过：压黑背景，只把提示条留亮，手指指着它。
+  maybeCoach() {
+    if (this.data.trial || this.data.coachShow) return;
+    if (wx.getStorageSync(GUIDE_KEY)) return;
+    const q = wx.createSelectorQuery().in(this);
+    q.select('#spNotice').boundingClientRect((r) => {
+      if (!r || !r.width || !r.height) return; // 提示条没渲染出来就不弹
+      this.setData({
+        // 文案位置在 JS 里算好，WXML 不做运算
+        coach: { top: r.top, left: r.left, width: r.width, height: r.height, bodyTop: r.bottom + 16 },
+        coachShow: true
+      });
+    });
+    q.exec();
+  },
+
+  closeCoach() {
+    wx.setStorageSync(GUIDE_KEY, 1);
+    this.setData({ coachShow: false });
+  },
+
+  goSettingsFromCoach() {
+    this.closeCoach();
+    this.goSettings();
   },
 
   goSettings() {

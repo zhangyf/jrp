@@ -148,6 +148,39 @@
   color: #2f6f4f;
 }
 
+/* 首次登录引导蒙层：黑色由高亮洞的 box-shadow 铺出来，
+   容器本身必须透明，不然洞那块也会被垫黑。 */
+.coach {
+  position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+  z-index: 999;
+}
+.coach-hole {
+  position: fixed;
+  border-radius: 14rpx;
+  box-shadow: 0 0 0 2000px rgba(0, 0, 0, 0.78);
+  z-index: 1;
+}
+.coach-body {
+  position: fixed; left: 50rpx; right: 50rpx;
+  z-index: 2; text-align: center; color: #fff;
+}
+.coach-finger {
+  font-size: 60rpx; line-height: 1.2;
+  animation: coachBob 1s ease-in-out infinite;
+}
+@keyframes coachBob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-14rpx); }
+}
+.coach-title { font-size: 38rpx; font-weight: 600; margin-top: 10rpx; }
+.coach-desc { font-size: 27rpx; line-height: 1.6; margin-top: 14rpx; color: rgba(255,255,255,0.86); }
+.coach-btn {
+  display: inline-block; margin-top: 32rpx;
+  padding: 18rpx 56rpx; border-radius: 999rpx;
+  background: #fff; color: #2f6f4f; font-size: 30rpx; font-weight: 600;
+}
+.coach-skip { margin-top: 24rpx; font-size: 24rpx; color: rgba(255,255,255,0.6); }
+
 .err {
   margin-bottom: 18rpx;
   font-size: 26rpx;

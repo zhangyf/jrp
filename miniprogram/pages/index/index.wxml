@@ -9,7 +9,7 @@
   </view>
   <view class="err" wx:if="{{message}}">{{message}}</view>
   <!-- 还没设置学习计划：不拦出题，只提示去设置（体验版返回固定设置，不会显示） -->
-  <view class="sp-notice" wx:if="{{needSettings}}" bindtap="goSettings">
+  <view id="spNotice" class="sp-notice" wx:if="{{needSettings}}" bindtap="goSettings">
     还没设置学习计划，现在按默认出题 · 点这里设置
   </view>
 
@@ -107,4 +107,18 @@
 
   <!-- 内置构建码：两种登录态都显示，浅色小字，用来判断当前跑的是哪份代码 -->
   <view class="buildcode">{{codeVersion}}</view>
+
+  <!-- 首次登录引导：四周压黑，只把「还没设置学习计划」那条留亮，手指一直指着它。
+       点亮的区域直接进设置页；点别处关掉并记住，不再弹。 -->
+  <view class="coach" wx:if="{{coachShow}}" bindtap="closeCoach">
+    <view class="coach-hole" catchtap="goSettingsFromCoach"
+          style="top:{{coach.top}}px;left:{{coach.left}}px;width:{{coach.width}}px;height:{{coach.height}}px"></view>
+    <view class="coach-body" style="top:{{coach.bodyTop}}px">
+      <view class="coach-finger">☝️</view>
+      <view class="coach-title">先设置学习计划</view>
+      <view class="coach-desc">选教材、定每天背多少个新词，出题才会按你的进度走</view>
+      <view class="coach-btn" catchtap="goSettingsFromCoach">去设置</view>
+      <view class="coach-skip">点任意处跳过</view>
+    </view>
+  </view>
 </view>
