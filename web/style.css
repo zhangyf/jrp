@@ -137,6 +137,16 @@ nav { display: flex; gap: 4px; flex-wrap: wrap; }
 }
 #dryRunBanner b { color: #c9302c; }
 
+/* 还没设置学习计划的提示条：跟登录引导条同一套视觉，不拦出题 */
+#spNotice {
+  display: flex; align-items: center; gap: 12px;
+  padding: 8px 18px;
+  background: #f0f7f2;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+#spNotice.hidden { display: none; }
+
 main { max-width: 860px; margin: 0 auto; padding: 18px; }
 
 .summary {

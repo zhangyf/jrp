@@ -108,6 +108,20 @@ func (s *server) handlePlan(w http.ResponseWriter, r *http.Request, st *Storage)
 		}
 	}
 
+	// 共享词表 + 个人设置：一次拉计划算一次，单词/造句两个分支共用。
+	pc := loadPlanContext(ctx, st, arc)
+	newWords := 0
+	if archive.SameDay(targetDate, today) {
+		var err error
+		arc, archiveFilename, newWords, err = s.applyDailyNewWords(ctx, st, arc, archiveFilename, pc, targetDate)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]interface{}{
+				"success": false, "error": err.Error(),
+			})
+			return
+		}
+	}
+
 	dateStr := targetDate.Format("2006-01-02")
 	out := map[string]interface{}{
 		"success":   true,
@@ -115,11 +129,14 @@ func (s *server) handlePlan(w http.ResponseWriter, r *http.Request, st *Storage)
 		"mode":      mode,
 		"read_only": readOnly,
 		"dry_run":   s.dryRun,
+		"new_words": newWords,
+		"lesson":    pc.settings.Lesson,
+		"daily_new": pc.settings.DailyNew,
 	}
 
 	switch mode {
 	case "sentences":
-		plan, err := s.buildSentencePlan(st, targetDate, !readOnly, arc)
+		plan, err := s.buildSentencePlan(st, targetDate, !readOnly, arc, pc.settings.Lesson)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]interface{}{
 				"success": false, "error": err.Error(),
@@ -142,7 +159,9 @@ func (s *server) handlePlan(w http.ResponseWriter, r *http.Request, st *Storage)
 			}
 		}
 		if duePlan == nil {
-			duePlan = plan.BuildDuePlan(arc, s.lang, targetDate, words.HoldSet(dueHold(ctx, st)))
+			// 挂起（hold）开关取消：按课发词本身就是「学到才发」，
+			// 存量挂起词会作为已学课里的漏词排队发出（2026-12-21 老师定）。
+			duePlan = plan.BuildDuePlan(arc, s.lang, targetDate, nil)
 			if !readOnly {
 				// plan JSON 供 /api/record 把序号映射回词
 				if err := st.UploadPlan(ctx, duePlan); err != nil {
@@ -265,7 +284,7 @@ func (s *server) handleHard(w http.ResponseWriter, r *http.Request, st *Storage)
 // 不再重算出题。否则老师写到一半刷新（或换台设备打开）题就变了，
 // 草稿对不上、白写一场。换新一批的唯一途径是回写成功 —— 见 api_record.go 的
 // DeleteSentencePlan。
-func (s *server) buildSentencePlan(st *Storage, targetDate time.Time, upload bool, arc *Archive) (*ReviewPlan, error) {
+func (s *server) buildSentencePlan(st *Storage, targetDate time.Time, upload bool, arc *Archive, maxLesson ...int) (*ReviewPlan, error) {
 	ctx := s.ctx()
 
 	if upload {
@@ -275,10 +294,16 @@ func (s *server) buildSentencePlan(st *Storage, targetDate time.Time, upload boo
 		}
 	}
 
+	ml := 0
+	if len(maxLesson) > 0 {
+		ml = maxLesson[0]
+	}
 	res, err := plan.ComposeSentences(ctx, st, sentenceMeta{st}, plan.Params{
 		Today: targetDate,
 		Arc:   arc,
 		// BaseCount 留 0：网页端基础句数跟配置 SentenceBaseCount 走。
+		// MaxLesson：造句只覆盖到已学课（0 = 不限制，兼容 CLI 等老调用点）。
+		MaxLesson: ml,
 	})
 	if err != nil {
 		var le *plan.LoadError
@@ -314,7 +339,7 @@ func (s *server) enrichWordMeta(ctx context.Context, st *Storage, planWords []Pl
 	if len(planWords) == 0 {
 		return
 	}
-	meta, err := st.DownloadWordMeta(ctx)
+	meta, err := st.DownloadEffectiveWordMeta(ctx)
 	if err != nil || meta == nil {
 		return
 	}
@@ -331,7 +356,7 @@ func (s *server) enrichReviewMeta(ctx context.Context, st *Storage, snap *Review
 	if snap == nil || len(snap.Items) == 0 {
 		return
 	}
-	meta, err := st.DownloadWordMeta(ctx)
+	meta, err := st.DownloadEffectiveWordMeta(ctx)
 	if err != nil || meta == nil {
 		return
 	}

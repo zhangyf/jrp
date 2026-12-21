@@ -15,6 +15,7 @@ Page({
     daysLeft: 0,
     message: '',
     busy: false, // 正在登录，防止连点
+    needSettings: false, // 还没设置学习计划（体验版返回固定设置，不会亮）
     // 自定义导航栏（原生导航栏放不了图片，logo 画在自己画的导航里）
     statusBarH: 20,
     navH: 44,
@@ -53,6 +54,7 @@ Page({
 
   onShow() {
     this.syncTrial();
+    this.checkSettings();
 
     // 自定义 tabBar 每个页面各一份实例，切回来时要告诉它「现在是我在前面」。
     if (typeof this.getTabBar === 'function' && this.getTabBar()) {
@@ -78,6 +80,19 @@ Page({
         });
       }
     }
+  },
+
+  // 没设置过学习计划才亮提示条，不拦出题（服务端按默认值照常发词）。
+  checkSettings() {
+    if (!app.globalData.token) return;
+    app.request('/api/study-plan', 'GET', {}, true).then((d) => {
+      const st = d.settings || {};
+      this.setData({ needSettings: !(st.books && st.books.length) });
+    }).catch(() => { /* 拉不到就别打扰，出题照旧 */ });
+  },
+
+  goSettings() {
+    wx.navigateTo({ url: '/pages/settings/settings' });
   },
 
   // 退出登录：清本地身份回首页，之后是试用态（照常能逛，写了不保存）。
@@ -129,6 +144,8 @@ Page({
       wx.navigateTo({ url: '/pages/knowledge/knowledge' });
     } else if (mode === 'listening') {
       wx.navigateTo({ url: '/pages/listening/listening' });
+    } else if (mode === 'settings') {
+      wx.navigateTo({ url: '/pages/settings/settings' });
     } else {
       wx.navigateTo({ url: '/pages/practice/practice?mode=' + (mode || 'words') });
     }

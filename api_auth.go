@@ -410,7 +410,8 @@ func trialAllowed(path string) bool {
 	switch p {
 	case "/api/plan", "/api/hard", "/api/grade", "/api/auth/me",
 		"/api/review", "/api/draft", "/api/judge-sentence",
-		"/api/stats", "/api/lexicon", "/api/conjugation":
+		"/api/stats", "/api/lexicon", "/api/conjugation",
+		"/api/study-plan":
 		return true
 	}
 	return false

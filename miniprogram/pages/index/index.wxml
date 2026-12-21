@@ -8,6 +8,10 @@
     </view>
   </view>
   <view class="err" wx:if="{{message}}">{{message}}</view>
+  <!-- 还没设置学习计划：不拦出题，只提示去设置（体验版返回固定设置，不会显示） -->
+  <view class="sp-notice" wx:if="{{needSettings}}" bindtap="goSettings">
+    还没设置学习计划，现在按默认出题 · 点这里设置
+  </view>
 
   <!-- 体验版：五个版块都能进，只是题量少、数据是假的、进度不保存。
        退出过的人也落在这里 —— 试用态就是默认态，没有「已退出」的门。 -->
@@ -43,6 +47,10 @@
       <view class="tile t-listen" data-mode="listening" bindtap="go" hover-class="tile-press">
         <view class="tile-title">听力</view>
         <view class="tile-desc">登录后可用</view>
+      </view>
+      <view class="tile t-settings" data-mode="settings" bindtap="go" hover-class="tile-press">
+        <view class="tile-title">学习计划</view>
+        <view class="tile-desc">登录后可设置</view>
       </view>
     </view>
     <view class="foot-link" bindtap="onWxLogin">{{busy ? '登录中…' : '微信登录后可保存进度'}}</view>
@@ -87,6 +95,10 @@
     <view class="tile t-listen" data-mode="listening" bindtap="go" hover-class="tile-press">
       <view class="tile-title">听力</view>
       <view class="tile-desc">视频 · 逐句字幕</view>
+    </view>
+    <view class="tile t-settings" data-mode="settings" bindtap="go" hover-class="tile-press">
+      <view class="tile-title">学习计划</view>
+      <view class="tile-desc">选教材 · 定每日新词</view>
     </view>
   </view>
 

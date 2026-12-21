@@ -450,7 +450,7 @@ func (s *server) handleLexicon(w http.ResponseWriter, r *http.Request, st *Stora
 		return
 	}
 
-	meta, err := st.DownloadWordMeta(ctx)
+	meta, err := st.DownloadEffectiveWordMeta(ctx)
 	if err != nil {
 		meta = &WordMeta{Items: map[string]WordPOS{}}
 	}

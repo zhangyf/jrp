@@ -203,6 +203,10 @@ func main() {
 		runCircle(fs, lang)
 	case "user":
 		runUser(fs, lang)
+	case "word-bank":
+		runWordBank(fs, lang)
+	case "study-plan":
+		runStudyPlan(fs, lang)
 	default:
 		fmt.Fprintf(os.Stderr, "Unknown command: %s\n", cmd)
 		fmt.Print(usage)

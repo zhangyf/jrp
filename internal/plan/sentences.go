@@ -47,7 +47,10 @@ func ComposeSentences(ctx context.Context, store SentenceStore, meta Meta, p Par
 		baseCount = cfg.SentenceBaseCount
 	}
 
-	out := sentence.BuildSentencePlan(bank, hist, wrong, p.Today, baseCount)
+	// 造句只覆盖到已学课：先按课号缩句池，轮转算法不动。
+	// 句池太小时 BuildSentencePlan 会按既有规则放宽近 7 天去重，句子会重复出现。
+	pool := sentence.LimitByLesson(bank, p.MaxLesson)
+	out := sentence.BuildSentencePlan(pool, hist, wrong, p.Today, baseCount)
 	res = Result{
 		BaseCount:   len(out),
 		CircleRatio: planconfig.PlanCircleRatio(cfg),

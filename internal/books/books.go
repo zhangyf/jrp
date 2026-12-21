@@ -20,14 +20,37 @@ type Book struct {
 	LessonFrom int    `json:"lesson_from"`
 	LessonTo   int    `json:"lesson_to"`
 	Active     bool   `json:"active"`
+
+	// Order 学习顺序（按册推进时用）。没写就按数组下标 +1 兜底，
+	// 所以 COS configs/books.json 里的存量覆盖不需要补字段。
+	// ⚠️ 不能拿 ID 字典序当顺序："nj3_down" < "nj3_up"，会把下册排到上册前面。
+	Order int `json:"order,omitempty"`
 }
 
 // DefaultBooks 内置的教材表。课号段连续、上下册不重叠，所以旧的 ?lesson=N 仍然唯一。
+// 下册到 29 课：线上档案和知识点文档都有第29课，原来只登记到 28，
+// ForLesson(29) 会回落到上册（2026-12-21 核实）。
 func DefaultBooks() []Book {
 	return []Book{
-		{ID: "nj3_up", Name: "新标准日本语初级（第三版）上册", LessonFrom: 0, LessonTo: 24, Active: true},
-		{ID: "nj3_down", Name: "新标准日本语初级（第三版）下册", LessonFrom: 25, LessonTo: 28, Active: false},
+		{ID: "nj3_up", Name: "新标准日本语初级（第三版）上册", LessonFrom: 0, LessonTo: 24, Active: true, Order: 1},
+		{ID: "nj3_down", Name: "新标准日本语初级（第三版）下册", LessonFrom: 25, LessonTo: 29, Active: false, Order: 2},
 	}
+}
+
+// OrderOf 教材的学习顺序；未知 ID 给 0，排在最前（跟旧的字符串排序里空串一致）。
+func OrderOf(list []Book, id string) int {
+	if id == "" {
+		return 0
+	}
+	for i, b := range list {
+		if b.ID == id {
+			if b.Order > 0 {
+				return b.Order
+			}
+			return i + 1
+		}
+	}
+	return 0
 }
 
 // Find 按 ID 找教材。

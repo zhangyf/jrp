@@ -34,6 +34,7 @@ var app = {
 
     practice.boot();
     hard.boot();
+    jrpStudyPlan.boot();
     this.bootMiniQr();
     this.bootBrandToggle();
     this.bootAdminLink();
@@ -158,6 +159,7 @@ var app = {
     else if (page === 'conj') conj.load();
     else if (page === 'knowledge') knowledge.load();
     else if (page === 'listening') listening.load();
+    else if (page === 'settings') jrpStudyPlan.load();
   },
 
   // api 统一走这里：cookie 会话同源自带（fetch 默认 credentials=same-origin）。

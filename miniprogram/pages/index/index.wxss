@@ -132,6 +132,22 @@
   background: #6a4f8a;
 }
 
+/* 学习计划：设置类，用深青跟练习/查词区分 */
+.t-settings {
+  background: #356a70;
+}
+
+/* 还没设置学习计划的提示条 */
+.sp-notice {
+  margin: 18rpx 0;
+  padding: 20rpx 24rpx;
+  background: #f0f7f2;
+  border: 1rpx solid #cfe2d5;
+  border-radius: 12rpx;
+  font-size: 26rpx;
+  color: #2f6f4f;
+}
+
 .err {
   margin-bottom: 18rpx;
   font-size: 26rpx;

@@ -9,6 +9,7 @@
     "pages/listening/listening",
     "pages/addword/addword",
     "pages/stats/stats",
+    "pages/settings/settings",
     "pages/login/login"
   ],
   "window": {

@@ -1,0 +1,32 @@
+<view class="wrap">
+  <view class="loading" wx:if="{{loading}}">正在加载…</view>
+  <view class="err" wx:if="{{err}}">{{err}}</view>
+
+  <block wx:if="{{!loading && !err}}">
+    <view class="hd">
+      <view class="hd-title">学习计划</view>
+      <view class="hd-sub">当前学到第 {{effective.lesson}} 课 · 每天至少 {{effective.daily_new}} 个新词</view>
+    </view>
+
+    <view class="sec-title">教材（可多选）</view>
+    <view class="book {{item.checked ? 'on' : ''}}" wx:for="{{books}}" wx:key="id"
+          data-id="{{item.id}}" bindtap="toggleBook">
+      <view class="box">{{item.checked ? '✓' : ''}}</view>
+      <text class="bname">{{item.name}}</text>
+    </view>
+
+    <view class="sec-title">每天至少背多少个新词</view>
+    <view class="row">
+      <input class="num" type="number" value="{{dailyNew}}" bindinput="onDaily"
+             disabled="{{readOnly}}" />
+      <text class="unit">个</text>
+    </view>
+
+    <button class="save" type="primary" disabled="{{readOnly}}" bindtap="save">保存设置</button>
+    <view class="msg" wx:if="{{msg}}">{{msg}}</view>
+    <view class="readonly" wx:if="{{readOnly}}">体验版范围固定，登录后才能修改</view>
+
+    <view class="sec-title">出题规则</view>
+    <view class="rule" wx:for="{{rules}}" wx:key="index">{{item.no}} {{item.text}}</view>
+  </block>
+</view>

@@ -8,8 +8,15 @@ import (
 	"github.com/zhangyf/jrp/internal/review"
 	"github.com/zhangyf/jrp/internal/sentence"
 	"github.com/zhangyf/jrp/internal/stats"
+	"github.com/zhangyf/jrp/internal/studyplan"
 	"github.com/zhangyf/jrp/internal/words"
 )
+
+// 学习设置 / 共享教材词表的类型在 internal/studyplan，根包只留别名 ——
+// COS 读写、/api/study-plan、出题层继续用这两个名字。
+type StudySettings = studyplan.Settings
+type WordBank = studyplan.WordBank
+type BankItem = studyplan.BankItem
 
 // LangConfig holds language-specific configuration.
 type LangConfig struct {

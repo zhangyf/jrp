@@ -181,6 +181,29 @@ type sentenceCand struct {
 	last time.Time // 零值 = 从没出过
 }
 
+// LimitByLesson 只保留课号不超过 maxLesson 的句子，供「造句覆盖到已学课」用。
+//
+// 存量句库的 Book 字段全为空，课号是全局唯一的（上册 0-24、下册 25-29），
+// 所以按课号数字过滤就够；「单元末」这类提不出课号的分组保留 —— 它们是复习汇总句。
+// 返回副本，不改原句库；maxLesson <= 0 时原样返回。
+func LimitByLesson(bank *SentenceBank, maxLesson int) *SentenceBank {
+	if bank == nil || maxLesson <= 0 {
+		return bank
+	}
+	out := *bank
+	out.Sentences = nil
+	for _, s := range bank.Sentences {
+		if m := lessonNumRe.FindString(s.Lesson); m != "" {
+			n, err := strconv.Atoi(m)
+			if err == nil && n > maxLesson {
+				continue
+			}
+		}
+		out.Sentences = append(out.Sentences, s)
+	}
+	return &out
+}
+
 // BuildSentencePlan 挑出当天的造句题。纯函数，不碰 COS，方便单测。
 //
 // count: 普通模式 20，纯句子模式 50。
@@ -383,7 +406,12 @@ func SortLessons(ls []string) {
 		return n
 	}
 	sort.SliceStable(ls, func(i, j int) bool {
+		reg := books.DefaultBooks()
 		bi, bj := books.BookOfLessonLabel(ls[i]), books.BookOfLessonLabel(ls[j])
+		oi, oj := books.OrderOf(reg, bi), books.OrderOf(reg, bj)
+		if oi != oj {
+			return oi < oj
+		}
 		if bi != bj {
 			return bi < bj
 		}

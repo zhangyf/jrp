@@ -41,6 +41,7 @@
     <button class="tab" data-page="lexicon">词汇总表</button>
     <button class="tab" data-page="knowledge">知识点</button>
     <button class="tab" data-page="listening">听力</button>
+    <button class="tab" data-page="settings">学习计划</button>
   </nav>
   <span class="spacer"></span>
   <label class="grade-mode">
@@ -70,6 +71,12 @@
 <div id="loginBar" class="hidden">
   <span>还没登录，练习内容需要先登录才能加载。</span>
   <a id="loginLink" href="/login.html">去登录 →</a>
+</div>
+
+<!-- 还没设置学习计划：不拦出题，只提示去设置页（两端同一份 /api/study-plan） -->
+<div id="spNotice" class="hidden">
+  <span>还没设置学习计划，现在按默认（全部教材、每天 20 个新词）出题。</span>
+  <button id="spNoticeGo" type="button" class="ghost">去设置</button>
 </div>
 
 <main>
@@ -290,6 +297,21 @@
     <div id="lsBody"></div>
     <div id="lsMsg" class="feedback"></div>
   </section>
+
+  <!-- 学习计划：选教材（多选）+ 每天至少多少新词。规则文案由服务端下发，两端同源。 -->
+  <section id="page-settings" class="page hidden">
+    <div id="spSummary" class="summary"></div>
+    <h3>教材</h3>
+    <div id="spBooks"></div>
+    <h3>每天至少背多少个新词</h3>
+    <p><input id="spDailyNew" type="number" min="1" max="200" style="width:6em"> 个</p>
+    <p><button id="spSave" class="primary" type="button">保存设置</button></p>
+    <div id="spMsg" class="feedback"></div>
+    <h3>当前进度</h3>
+    <div id="spProgress" class="muted"></div>
+    <h3>出题规则</h3>
+    <ul id="spRules"></ul>
+  </section>
 </main>
 
 <!-- 左侧常驻小程序码：position:fixed，滚到哪儿都跟着。
@@ -307,6 +329,7 @@
   <div id="gsearchPanel" class="gsearch-panel hidden"></div>
 </div>
 
+<script src="studyplan.js"></script>
 <script src="track.js"></script>
 <script src="grade.js"></script>
 <script src="app.js"></script>

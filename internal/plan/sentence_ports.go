@@ -39,6 +39,9 @@ type Params struct {
 	Today     time.Time
 	Arc       *archive.Archive
 	BaseCount int
+
+	// MaxLesson 造句只覆盖到已学课；0 = 不限制（CLI 自检等老调用点）。
+	MaxLesson int
 }
 
 // Result 造句出题产出。Sentences 是最终句表（基础句 + 回炉加餐，编号连续）。
