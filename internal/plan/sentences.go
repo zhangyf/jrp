@@ -94,6 +94,30 @@ func ComposeSentences(ctx context.Context, store SentenceStore, meta Meta, p Par
 			Note:    e.Note,
 		})
 	}
+	// 兜底：错句重出等伪句本身不带说明，按归一化后的原句回两份句库查一次。
+	// 今天造句第 1 句就是「历史错句 + 只在回炉库里的变形句」这种组合。
+	noteByNorm := map[string]string{}
+	for _, s := range bank.Sentences {
+		if s.Note != "" {
+			noteByNorm[sentence.Norm(s.Answer)] = s.Note
+		}
+	}
+	if res.ReviewBank != nil {
+		for _, s := range res.ReviewBank.Sentences {
+			if s.Note == "" {
+				continue
+			}
+			n := sentence.Norm(s.Answer)
+			if noteByNorm[n] == "" {
+				noteByNorm[n] = s.Note
+			}
+		}
+	}
+	for i := range out {
+		if out[i].Note == "" {
+			out[i].Note = noteByNorm[sentence.Norm(out[i].Answer)]
+		}
+	}
 	res.Sentences = out
 	return res, nil
 }
