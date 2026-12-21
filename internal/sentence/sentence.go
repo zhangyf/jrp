@@ -208,6 +208,29 @@ func LimitByLesson(bank *SentenceBank, maxLesson int) *SentenceBank {
 	return &out
 }
 
+// LimitReviewByLesson 只保留课号不超过 maxLesson 的回炉变形句，跟 LimitByLesson
+// 同一条「造句覆盖到已学课」口径（2026-12-21 老师定：变形词造句也要看学习进度）。
+//
+// 课号提不出数字（单元末 / 空）时原样保留 —— 跟基础句缩池一致；
+// 返回副本不改原库；maxLesson <= 0 时原样返回（CLI 自检等老调用点不限制）。
+func LimitReviewByLesson(bank *ReviewBank, maxLesson int) *ReviewBank {
+	if bank == nil || maxLesson <= 0 {
+		return bank
+	}
+	out := *bank
+	out.Sentences = nil
+	for _, s := range bank.Sentences {
+		if m := lessonNumRe.FindString(s.Lesson); m != "" {
+			n, err := strconv.Atoi(m)
+			if err == nil && n > maxLesson {
+				continue
+			}
+		}
+		out.Sentences = append(out.Sentences, s)
+	}
+	return &out
+}
+
 // BuildSentencePlan 挑出当天的造句题。纯函数，不碰 COS，方便单测。
 //
 // count: 普通模式 20，纯句子模式 50。

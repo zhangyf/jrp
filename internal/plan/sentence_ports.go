@@ -40,7 +40,8 @@ type Params struct {
 	Arc       *archive.Archive
 	BaseCount int
 
-	// MaxLesson 造句只覆盖到已学课；0 = 不限制（CLI 自检等老调用点）。
+	// MaxLesson 造句只覆盖到已学课（基础原文 + 回炉变形句同一条口径）；
+	// 0 = 不限制（CLI 自检等老调用点）。
 	MaxLesson int
 }
 

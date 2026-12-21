@@ -75,10 +75,14 @@ func ComposeSentences(ctx context.Context, store SentenceStore, meta Meta, p Par
 
 	// 懒：到这里才读词性表（reviewCircle 会打日志、失败 fail-open）。
 	circle := meta.Circle(ctx)
+	// 回炉变形句也按已学课缩池（2026-12-21 老师定：变形词造句同样看学习进度）。
+	// 用 Params.MaxLesson 这一条口径，跟上面的基础句共享同一个 settings.Lesson；
+	// 只缩「挑句候选用」的副本，res.ReviewBank 仍是读到的全库（自检 / 说明兜底用）。
+	reviewPool := sentence.LimitReviewByLesson(rb, p.MaxLesson)
 	// 弱词优先（2026-11-30）：锚点词从档案里「上次错 / 待测试」的算，
 	// 名额由 plan_config 外置（默认 8，设 0 立刻回到改造前的行为）。
 	// 这批词刚复习过、闲置不足 30 天，BuildReviewSentencesWithWeak 会豁免闲置过滤。
-	extra := sentence.BuildReviewSentencesWithWeak(rb, hist, p.Arc, p.Today,
+	extra := sentence.BuildReviewSentencesWithWeak(reviewPool, hist, p.Arc, p.Today,
 		cfg.SentenceReviewCount, exclude, sentence.DefaultReviewIdleDays,
 		circle, planconfig.PlanCircleRatio(cfg),
 		sentence.WeakWords(p.Arc), planconfig.PlanWeakReviewQuota(cfg))

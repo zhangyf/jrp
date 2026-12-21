@@ -229,6 +229,65 @@ func TestComposeSentencesMatchesOriginalOrchestration(t *testing.T) {
 	}
 }
 
+// 回炉变形句跟基础句共用同一条 MaxLesson（2026-12-21 老师定：造句按学到哪一课出）。
+// 没学到的课的变形句不能靠「从没出过优先」提前混进加餐，MaxLesson=0 时行为不变。
+func TestComposeSentencesReviewLimitedByMaxLesson(t *testing.T) {
+	today := time.Date(2026, 12, 21, 0, 0, 0, 0, time.Local)
+	weakQuota, ratio := 0, 0 // 关掉弱词名额与圆级分层，只看课号缩池
+	cfg := planconfig.PlanConfig{
+		SentenceBaseCount:         2,
+		SentenceReviewCount:       5,
+		SentenceReviewCircleRatio: &ratio,
+		SentenceReviewWeakQuota:   &weakQuota,
+	}
+	store := &fakeSentenceStore{
+		bank: &sentence.SentenceBank{Sentences: []sentence.BankSentence{
+			{ID: "a1", Lesson: "第1课", Answer: "基本一", Chinese: "基本一"},
+			{ID: "a2", Lesson: "第2课", Answer: "基本二", Chinese: "基本二"},
+		}},
+		hist:  sentence.SentenceHistory{},
+		wrong: &sentence.SentenceWrong{},
+		review: &sentence.ReviewBank{Sentences: []sentence.ReviewSentence{
+			{ID: "r1", Lesson: "第1课", Word: "w1", Answer: "变形一", Chinese: "变形一"},
+			{ID: "r2", Lesson: "第29课", Word: "w2", Answer: "变形二", Chinese: "变形二"},
+			{ID: "r3", Lesson: "第30课", Word: "w3", Answer: "变形三", Chinese: "变形三"},
+			{ID: "r4", Lesson: "单元末", Word: "w4", Answer: "变形四", Chinese: "变形四"},
+		}},
+	}
+	meta := &fakeMeta{cfg: cfg, circle: map[string]string{}}
+
+	cases := []struct {
+		name      string
+		maxLesson int
+		want      []string
+	}{
+		{"学到29课", 29, []string{"变形一", "变形二", "变形四"}},
+		{"学到30课", 30, []string{"变形一", "变形二", "变形三", "变形四"}},
+		{"不限制_CLI自检", 0, []string{"变形一", "变形二", "变形三", "变形四"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			res, err := ComposeSentences(context.Background(), store, meta, Params{
+				Today: today, MaxLesson: c.maxLesson,
+			})
+			if err != nil {
+				t.Fatalf("ComposeSentences: %v", err)
+			}
+			var got []string
+			for _, e := range res.ReviewExtra {
+				got = append(got, e.Answer)
+			}
+			if !reflect.DeepEqual(got, c.want) {
+				t.Fatalf("加餐句 = %v, want %v", got, c.want)
+			}
+			if res.ReviewBank != store.review {
+				t.Error("Result.ReviewBank 仍应是读到的全库，缩池只作用于挑句副本")
+			}
+			assertContinuousNumbers(t, res.Sentences)
+		})
+	}
+}
+
 // 读三库失败的阶段要能还原入口各自的原有错误文案，并且失败时不去取配置 / 圆级表。
 func TestComposeSentencesLoadErrorStages(t *testing.T) {
 	sentinel := errors.New("cos down")

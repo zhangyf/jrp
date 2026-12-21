@@ -927,7 +927,7 @@ func runSentenceReviewBank(fs *flag.FlagSet, lang string) {
 
 // checkReviewSentences 上传前的体检，返回致命问题和提醒。
 //
-// 致命（阻断上传）：锚点词不在档案里（词形写错，挑句时查不到就会永远轮不到）、
+// 致命（阻断上传）：锚点词不在档案 / 共享教材词表里（词形写错，挑句时查不到就会永远轮不到）、
 // 原型句不在主句库里（变形句必须是课本原句的改造）、answer 空/跟课本原文撞车、
 // id 重复。
 // 提醒（只打印）：变形句跟原型句的空格分段数不一致 —— 变形规则是「只换一个词、
@@ -959,6 +959,14 @@ func checkReviewSentences(ctx context.Context, st *Storage, ss []ReviewSentence,
 				}
 			}
 		}
+	}
+	// 2026-12-21 学习计划分层后，词条内容唯一来源是共享教材词表
+	// configs/word_bank.json，个人档案只是复习状态账本：按课发词之前，
+	// 新课的词本来就不在档案里。锚点词只要在这两份里任意一份存在即可，
+	// 否则第30课这类只在公共库里的词一条变形句都补不进去。
+	// 读取失败沿用 fail-open：不把整批补批卡住，只是这项没校验。
+	if wb, err := st.DownloadWordBank(ctx); err == nil && wb != nil {
+		mergeBankWords(arcWords, wb)
 	}
 
 	seenID := map[string]bool{}
@@ -1018,9 +1026,21 @@ func checkReviewSentences(ctx context.Context, st *Storage, ss []ReviewSentence,
 		warn = append(warn, "主句库读不了，原型句/撞车这两项没校验")
 	}
 	if len(arcWords) == 0 {
-		warn = append(warn, "档案读不了，锚点词这项没校验")
+		warn = append(warn, "档案与共享教材词表都读不了，锚点词这项没校验")
 	}
 	return fatal, warn
+}
+
+// mergeBankWords 把共享教材词表的词形并进「合法锚点词」集合。纯函数，方便单测。
+func mergeBankWords(dst map[string]bool, wb *WordBank) {
+	if wb == nil {
+		return
+	}
+	for _, it := range wb.Items {
+		if it.Word != "" {
+			dst[it.Word] = true
+		}
+	}
 }
 
 func reportReviewCheck(fatal, warn []string) {
