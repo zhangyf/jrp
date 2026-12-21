@@ -276,7 +276,7 @@ func runSentenceImport(fs *flag.FlagSet, lang string) {
 //  1. 知识点文档（第N课知识点）
 //  2. 课本原文汇编 · 基本课文（有第N课段落、能抽出几句）
 //  3. 课本原文汇编 · 应用课文
-//  4. 单词（档案里归在第N课分组下的词）
+//  4. 单词（共享教材词表里第N课的词；读不到才回落个人档案）
 //  5. 句库（第N课有几句）
 //
 // 缺哪样就列在 missing 里并给出下一步该跑什么。
@@ -389,7 +389,7 @@ type lessonStatusSource struct {
 	knowledge []string          // COS 上所有知识点/汇编文档名
 	docs      map[string]string // 文档名 → 内容（下载失败不进 map）
 	bank      *sentence.SentenceBank
-	words     map[int]int // 课号 → 档案里的词数
+	words     map[int]int // 课号 → 共享教材词表里的词数（读不到才回落档案）
 }
 
 func newLessonStatusSource(ctx context.Context, storage *Storage, lang string, book ...string) (*lessonStatusSource, error) {
@@ -418,8 +418,25 @@ func newLessonStatusSource(ctx context.Context, storage *Storage, lang string, b
 	}
 	s.bank = bank
 
-	// 档案读不到不该拖垮其它几项，词数按 0 处理即可。
-	if data, _, err := storage.DownloadLatestArchive(ctx); err == nil {
+	// 词条内容的唯一来源是共享教材词表（2026-12-21 起的学习计划分层），
+	// 体检也按同一口径数词；词表读不到才回落个人档案，且读不到不该拖垮其它几项。
+	if wb, err := storage.DownloadWordBank(ctx); err == nil && wb != nil {
+		for _, it := range wb.Items {
+			if it.Lesson <= 0 {
+				continue
+			}
+			if s.book != "" {
+				bid := it.Book
+				if bid == "" {
+					bid = books.ForLesson(books.DefaultBooks(), it.Lesson).ID
+				}
+				if bid != s.book {
+					continue
+				}
+			}
+			s.words[it.Lesson]++
+		}
+	} else if data, _, err := storage.DownloadLatestArchive(ctx); err == nil {
 		if arc, err := archive.ParseArchive(string(data), lang); err == nil {
 			for _, w := range review.AllWords(arc.Groups) {
 				if n := sentence.GroupLesson(w.Group); n > 0 {

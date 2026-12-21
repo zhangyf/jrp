@@ -28,12 +28,13 @@ type Book struct {
 }
 
 // DefaultBooks 内置的教材表。课号段连续、上下册不重叠，所以旧的 ?lesson=N 仍然唯一。
-// 下册到 29 课：线上档案和知识点文档都有第29课，原来只登记到 28，
-// ForLesson(29) 会回落到上册（2026-12-21 核实）。
+// 下册到 30 课：第30课入库后知识点、汇编、句库与共享教材词表都已覆盖该课，
+// 原来只登记到 29，ForLesson(30) 会回落到上册（2026-12-21 核实）。
+// 每入库新的一课都要把下册 LessonTo 同步往后推一格。
 func DefaultBooks() []Book {
 	return []Book{
 		{ID: "nj3_up", Name: "新标准日本语初级（第三版）上册", LessonFrom: 0, LessonTo: 24, Active: true, Order: 1},
-		{ID: "nj3_down", Name: "新标准日本语初级（第三版）下册", LessonFrom: 25, LessonTo: 29, Active: false, Order: 2},
+		{ID: "nj3_down", Name: "新标准日本语初级（第三版）下册", LessonFrom: 25, LessonTo: 30, Active: false, Order: 2},
 	}
 }
 
