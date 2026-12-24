@@ -187,7 +187,7 @@ type sentenceCand struct {
 
 // LimitByLesson 只保留课号不超过 maxLesson 的句子，供「造句覆盖到已学课」用。
 //
-// 存量句库的 Book 字段全为空，课号是全局唯一的（上册 0-24、下册 25-30），
+// 存量句库的 Book 字段全为空，课号是全局唯一的（上册 0-24、下册 25-31），
 // 所以按课号数字过滤就够；「单元末」这类提不出课号的分组保留 —— 它们是复习汇总句。
 // 返回副本，不改原句库；maxLesson <= 0 时原样返回。
 func LimitByLesson(bank *SentenceBank, maxLesson int) *SentenceBank {

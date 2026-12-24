@@ -20,7 +20,7 @@ const (
 
 // Settings 一个账号的学习设置，存在 users/<uid>/configs/study_plan.json。
 //
-// Lesson 是全局课号：注册表里上下册课号段连续不重叠（上册 0-24、下册 25-30），
+// Lesson 是全局课号：注册表里上下册课号段连续不重叠（上册 0-24、下册 25-31），
 // 所以一个数字就够，不需要 (book, lesson) 二元组。
 // 零值表示「还没设置过」，ResolveSettings 会按档案最大课号初始化进度。
 type Settings struct {
