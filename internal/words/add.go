@@ -119,7 +119,7 @@ func applyTo(arc *archive.Archive, oldFilename string, p Params) (*AddWordsOutco
 		deduped = append(deduped, w)
 	}
 
-	var dupDefs, dupCores []string
+	var dupDefs, dupCores, noteLeaks []string
 	added, duplicates := 0, 0
 	var addedWords []AddedWord
 	for _, w := range deduped {
@@ -134,6 +134,11 @@ func applyTo(arc *archive.Archive, oldFilename string, p Params) (*AddWordsOutco
 		} else if others := SameCoreWords(arc.Groups, w.Definition, ""); len(others) > 0 {
 			dupCores = append(dupCores, fmt.Sprintf("新词「%s」的主释义「%s」与已有「%s」相同 —— 请在括号里写上区分点（用法/搭配/范围）",
 				w.Word, DefinitionCore(w.Definition), strings.Join(others, "、")))
+		}
+		// 备注里用答案做例句/搭配/同音辨析 → 点名，不阻断（跟撞释义同一套规矩）。
+		if clauses := NoteLeakClauses(w.Word, w.Definition); len(clauses) > 0 {
+			noteLeaks = append(noteLeaks, fmt.Sprintf("新词「%s」的备注把答案带出来了：%s —— 删掉这个分句，别改写中文主部",
+				w.Word, strings.Join(clauses, "／")))
 		}
 		target.Words = append(target.Words, review.Word{
 			Word:       w.Word,
@@ -174,6 +179,6 @@ func applyTo(arc *archive.Archive, oldFilename string, p Params) (*AddWordsOutco
 		Added: added, Duplicates: duplicates, OldFilename: oldFilename,
 		NewFilename: newFilename, Version: fmt.Sprintf("v%d.%d", newMajor, newMinor),
 		MajorBump: needMajorBump, TotalWords: review.CountAllWords(arc.Groups),
-		DupDefs: dupDefs, DupCores: dupCores, AddedWords: addedWords,
+		DupDefs: dupDefs, DupCores: dupCores, NoteLeaks: noteLeaks, AddedWords: addedWords,
 	}, &pendingWrite{filename: newFilename, data: data}
 }

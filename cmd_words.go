@@ -100,6 +100,9 @@ func runAddWords(fs *flag.FlagSet, lang string) {
 	if len(res.DupCores) > 0 {
 		out["dup_core_definitions"] = res.DupCores
 	}
+	if len(res.NoteLeaks) > 0 {
+		out["note_leaks"] = res.NoteLeaks
+	}
 	outputResult(out)
 }
 
@@ -890,6 +893,10 @@ func runUpdateDef(fs *flag.FlagSet, lang string) {
 	if len(sameCoreAs) > 0 {
 		out["same_core_as"] = sameCoreAs
 	}
+	if clauses := words.NoteLeakClauses(input.Word, input.Definition); len(clauses) > 0 {
+		out["note_leaks"] = fmt.Sprintf("「%s」的备注把答案带出来了：%s —— 删掉这个分句",
+			input.Word, strings.Join(clauses, "／"))
+	}
 	outputResult(out)
 }
 
@@ -1121,6 +1128,7 @@ func runWordNote(fs *flag.FlagSet, lang string) {
 	}
 
 	changed := 0
+	var noteLeaks []string
 	if *file != "" {
 		data, err := os.ReadFile(*file)
 		if err != nil {
@@ -1133,6 +1141,10 @@ func runWordNote(fs *flag.FlagSet, lang string) {
 			os.Exit(1)
 		}
 		for w, note := range incoming {
+			if clauses := words.NoteLeakInNote(w, note); len(clauses) > 0 {
+				noteLeaks = append(noteLeaks, fmt.Sprintf("「%s」的备注把答案带出来了：%s —— 删掉这个分句",
+					w, strings.Join(clauses, "／")))
+			}
 			p := m.Items[w]
 			if p.Note != note {
 				changed++
@@ -1159,6 +1171,10 @@ func runWordNote(fs *flag.FlagSet, lang string) {
 		p.Note = ""
 		if !*clear {
 			p.Note = strings.TrimSpace(*text)
+			if clauses := words.NoteLeakInNote(w, p.Note); len(clauses) > 0 {
+				noteLeaks = append(noteLeaks, fmt.Sprintf("「%s」的备注把答案带出来了：%s —— 删掉这个分句",
+					w, strings.Join(clauses, "／")))
+			}
 		}
 		m.Items[w] = p
 	}
@@ -1176,10 +1192,15 @@ func runWordNote(fs *flag.FlagSet, lang string) {
 		fmt.Fprintf(os.Stderr, "Error uploading: %v\n", err)
 		os.Exit(1)
 	}
-	outputResult(map[string]interface{}{
+	out := map[string]interface{}{
 		"success": true, "command": "word-note", "changed": changed,
 		"total": len(m.Items), "key": storage.wordMetaKey(),
-	})
+	}
+	if len(noteLeaks) > 0 {
+		sort.Strings(noteLeaks)
+		out["note_leaks"] = noteLeaks
+	}
+	outputResult(out)
 }
 
 // listNotes 列出现有备注（没备注的词不列，否则 900 多行没法看）。

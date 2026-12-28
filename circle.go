@@ -65,6 +65,10 @@ func applyCircle(ctx context.Context, st *Storage, in *CircleInput, hold bool) (
 		if word == "" || def == "" {
 			continue
 		}
+		if clauses := words.NoteLeakClauses(word, def); len(clauses) > 0 {
+			out.Warnings = append(out.Warnings, fmt.Sprintf("「%s」改后的备注把答案带出来了：%s —— 删掉这个分句",
+				word, strings.Join(clauses, "／")))
+		}
 		if arc.SetDefinition(word, def) {
 			out.DefFixed++
 		} else {
@@ -86,6 +90,10 @@ func applyCircle(ctx context.Context, st *Storage, in *CircleInput, hold bool) (
 			out.Warnings = append(out.Warnings,
 				fmt.Sprintf("「%s」档案里没有，输入也没给释义 —— 只打了圆级标，没录进词库", word))
 		} else {
+			if clauses := words.NoteLeakClauses(word, it.Def); len(clauses) > 0 {
+				out.Warnings = append(out.Warnings, fmt.Sprintf("新词「%s」的备注把答案带出来了：%s —— 删掉这个分句",
+					word, strings.Join(clauses, "／")))
+			}
 			group := words.CircleGroupOf(it)
 			// 撞车点名（跟 add-words 同一套规矩，不阻断）
 			if others := words.SameDefinitionWords(arc.Groups, it.Def, ""); len(others) > 0 {

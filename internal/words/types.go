@@ -37,6 +37,9 @@ type AddWordsOutcome struct {
 	TotalWords  int      `json:"total_words"`
 	DupDefs     []string `json:"dup_definitions,omitempty"`
 	DupCores    []string `json:"dup_core_definitions,omitempty"`
+	// NoteLeaks 是「备注里把答案带出来」的点名（2026-12-28 入口校验）。
+	// 跟撞释义一样：不阻断录入，只点名让人去修。
+	NoteLeaks []string `json:"note_leaks,omitempty"`
 	// AddedWords 是这次真正新增的词（去重后的），按录入顺序。
 	AddedWords []AddedWord `json:"added_words,omitempty"`
 }

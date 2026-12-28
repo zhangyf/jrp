@@ -561,6 +561,7 @@ func (s *server) handleAddWords(w http.ResponseWriter, r *http.Request, st *Stor
 		"total_words":          res.TotalWords,
 		"dup_definitions":      res.DupDefs,
 		"dup_core_definitions": res.DupCores,
+		"note_leaks":           res.NoteLeaks,
 		"dry_run":              s.dryRun,
 	})
 }
