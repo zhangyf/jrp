@@ -30,13 +30,14 @@ import (
 // ============================================================================
 
 const (
-	analyticsEventMaxBatch = 20                  // 单次上报最多条数
-	analyticsMaxPageLen    = 20                  // 板块名长度上限
-	analyticsMaxActLen     = 40                  // 动作名长度上限
-	analyticsMaxDurMs      = 24 * 60 * 60 * 1000 // 停留时长上限：一天
-	analyticsMaxDays       = 90                  // 报表最多回看天数
-	analyticsReadWorkers   = 24                  // 单天读埋点对象的并发 GET 上限
-	analyticsDayWorkers    = 4                   // 报表跨天并发上限（总并发 ≤ 24*4）
+	analyticsEventMaxBatch   = 20                  // 单次上报最多条数
+	analyticsMaxPageLen      = 20                  // 板块名长度上限
+	analyticsMaxActLen       = 40                  // 动作名长度上限
+	analyticsMaxDurMs        = 24 * 60 * 60 * 1000 // 停留时长上限：一天
+	analyticsMaxDays         = 90                  // 报表最多回看天数
+	analyticsReadWorkers     = 24                  // 单天读埋点对象的并发 GET 上限
+	analyticsDayWorkers      = 4                   // 报表跨天并发上限（总并发 ≤ 24*4）
+	analyticsListConcurrency = 8                   // 递归列举 analytics 前缀时并行遍历日期目录
 )
 
 // analyticsEvent 单条埋点事件。UID 不信任前端，由 withUser 注入。
@@ -73,8 +74,16 @@ func (s *Storage) uploadAnalyticsEvent(ctx context.Context, date string, ev anal
 }
 
 // listAnalyticsDates 列出有埋点数据的日期（从 key 第三段解析），按天倒序。
+//
+// 递归列举整个 analytics 前缀（几千个对象、要分页）只为了扒出日期，是报表里的固定开销，
+// 与 days 无关 —— 实测看 1 天也要 2 秒。objstore 递归模式支持对顶层子前缀（这里就是
+// 日期目录）并行遍历，打开 analyticsListConcurrency 后这一步从串行变并行（2026-12-29）。
 func (s *Storage) listAnalyticsDates(ctx context.Context) ([]string, error) {
-	objs, err := s.store.ListObjects(ctx, objstore.ListOptions{Prefix: s.cosPrefix() + "/analytics/", Delimiter: ""})
+	objs, err := s.store.ListObjects(ctx, objstore.ListOptions{
+		Prefix:          s.cosPrefix() + "/analytics/",
+		Delimiter:       "",
+		ListConcurrency: analyticsListConcurrency,
+	})
 	if err != nil {
 		return nil, err
 	}

@@ -131,3 +131,35 @@ func TestHandleAnalyticsConcurrentDays(t *testing.T) {
 		t.Errorf("总并发越界 peak=%d > %d", peak, analyticsReadWorkers*analyticsDayWorkers)
 	}
 }
+
+// listOptsStore 记下 ListObjects 收到的选项，锁住并发列举参数不被以后重构掉。
+type listOptsStore struct {
+	*memObjStore
+	last objstore.ListOptions
+}
+
+func (l *listOptsStore) ListObjects(ctx context.Context, opts objstore.ListOptions) ([]objstore.ObjectInfo, error) {
+	l.last = opts
+	return l.memObjStore.ListObjects(ctx, opts)
+}
+
+func TestListAnalyticsDatesUsesConcurrentList(t *testing.T) {
+	l := &listOptsStore{memObjStore: newMemObjStore()}
+	for _, d := range []string{"2026-12-27", "2026-12-29"} {
+		seedAnalytics(&concObjStore{memObjStore: l.memObjStore}, d, 3, -1)
+	}
+	st := &Storage{lang: "ja", store: objstore.Store(l)}
+	dates, err := st.listAnalyticsDates(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(dates) != 2 || dates[0] != "2026-12-29" || dates[1] != "2026-12-27" {
+		t.Errorf("日期倒序错：%v", dates)
+	}
+	if l.last.ListConcurrency != analyticsListConcurrency {
+		t.Errorf("ListConcurrency=%d, want %d（列日期的并发遍历不能丢）", l.last.ListConcurrency, analyticsListConcurrency)
+	}
+	if l.last.Delimiter != "" {
+		t.Errorf("Delimiter=%q, want 递归列举", l.last.Delimiter)
+	}
+}
