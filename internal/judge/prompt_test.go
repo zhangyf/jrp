@@ -180,3 +180,25 @@ func TestBuiltinPromptKeepsTenseRules(t *testing.T) {
 		}
 	}
 }
+
+// 2026-12-30「假名同形」口径：会った→あった 曾被误判「动作改变」。
+// 规则与正例都在，才躲得开模型把假名认成另一个词。
+func TestBuiltinPromptKeepsKanaHomographRule(t *testing.T) {
+	for _, must := range []string{
+		"必须结合题干的中文提示和句子上下文取义项",
+		"不能只凭假名形状断定「动作改变」而判错",
+		"会った→あった",
+		"北京に来てから一度あったことがありますが",
+		"别当成 ある",
+	} {
+		if !strings.Contains(BuiltinPrompt, must) {
+			t.Errorf("内置模板缺少 2026-12-30 的假名同形规则 %q", must)
+		}
+	}
+	// 补这条是解释规则 2，不是放宽时态：原有约束必须还在。
+	for _, still := range []string{"时态属于关键要素", "するんでしたか", "助词缺失判错"} {
+		if !strings.Contains(BuiltinPrompt, still) {
+			t.Errorf("补假名同形规则时把原有约束 %q 弄丢了", still)
+		}
+	}
+}

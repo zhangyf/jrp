@@ -1046,6 +1046,16 @@ Every lesson has ONE core theme. Identify it, state it upfront, and build the en
      主体/动作/对象/时态/肯否齐全、只是写法不同 → 判对；要素缺失 → 判错。
      ⚠️ 别改成「拿不准就判错」—— 那样会把 へ↔に 这类同样成立的替换一起拖下水。
    `TestJudgePromptKeepsConservativeRules` 盯着内置模板不许删、不许只留一半。
+   - **2026-12-29 时态收紧**：た形↔る形、`〜たんですか ↔ 〜るんですか` 判错；
+     敬简差异只指ます/です↔简体；第 7 条管 〜んです/〜んですか/〜んでした 的活用形与疑问对象。
+     `TestBuiltinPromptKeepsTenseRules` 盯着。触发：第19题 `するんでしたか` 被误判对。
+   - **2026-12-30 假名同形口径**：假名恰好与另一个词活用形同形（会った→あった，
+     形状同 ある 的过去形）时，必须结合题干中文提示与上下文取义项，不许只凭假名形状
+     判「动作改变」。`TestBuiltinPromptKeepsKanaHomographRule` 盯着。触发：第22题 `あった` 被误判错。
+     ⚠️ 这是把规则 2 说清楚，不是放宽：规则 6/7 的时态、活用形约束一个字没动。
+   - ⛔ **`temperature=0` / `stream=false` 早已是现状**（`internal/llm/client.go` buildRequest），
+     主/备模型都走 `llm.Call`；`TestJudgeFallbackRequestsAreDeterministic` 钉住不许另写发送路径。
+     排查「同一句判对又判错」别再往「没固定 temperature」上猜，先看日志/prompt 版本/语义歧义。
 
    ⚠️ **2026-10-12 起整段模板外置到 COS**（老师要求随时改不用重新部署）：
    - 模板在 COS `configs/judge_prompt.txt`，占位符 `{answer}` `{chinese}` `{input}`；

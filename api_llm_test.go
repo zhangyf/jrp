@@ -856,3 +856,42 @@ func TestLLMChatSuccessBeforeDomainParsing(t *testing.T) {
 		})
 	}
 }
+
+// 2026-12-30：判句主/备模型都必须固定 temperature=0、stream=false。
+// 网关默认采样会让同一句这次判对下次判错（第22题「会った/あった」）。
+// judgeWithFallback 走 llm.Call，这里钉死「不能有人为了改备用模型另写一条发请求的路」。
+func TestJudgeFallbackRequestsAreDeterministic(t *testing.T) {
+	primary := testLLMHealthModel(t, "primary")
+	backup := testLLMHealthModel(t, "backup")
+	var mu sync.Mutex
+	var bodies []map[string]interface{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var b map[string]interface{}
+		_ = json.NewDecoder(r.Body).Decode(&b)
+		mu.Lock()
+		bodies = append(bodies, b)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		if b["model"] == primary {
+			http.Error(w, "gateway down", http.StatusBadGateway)
+			return
+		}
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"{\"correct\": true, \"reason\": \"意思一致\"}"}}]}`))
+	}))
+	defer srv.Close()
+
+	cfg := llm.Config{Endpoint: srv.URL, Model: primary, Fallback: []string{backup}, Timeout: 3 * time.Second}
+	if _, model, err := judgeWithFallback(cfg, "prompt"); err != nil || model != backup {
+		t.Fatalf("应切到备用，得到 model=%s err=%v", model, err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(bodies) != 2 {
+		t.Fatalf("应发两次请求（主+备），实际 %d", len(bodies))
+	}
+	for i, b := range bodies {
+		if b["temperature"] != float64(0) || b["stream"] != false {
+			t.Errorf("第 %d 次请求必须 temperature=0 且 stream=false：%v", i+1, b)
+		}
+	}
+}
