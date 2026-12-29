@@ -165,3 +165,18 @@ func TestCacheKeyFoldsWidth(t *testing.T) {
 		t.Error("模板版本变了缓存键必须跟着变")
 	}
 }
+
+// 2026-12-29 收紧的「时态 / んです 句式」规则不许被以后改模板时误删。
+func TestBuiltinPromptKeepsTenseRules(t *testing.T) {
+	for _, must := range []string{
+		"敬体简体差异只指",
+		"时态属于关键要素",
+		"〜んです／〜んですか／〜んでした",
+		"するんでしたか",
+		"过去疑问变成非过去",
+	} {
+		if !strings.Contains(BuiltinPrompt, must) {
+			t.Errorf("内置模板缺少 2026-12-29 的规则 %q", must)
+		}
+	}
+}
