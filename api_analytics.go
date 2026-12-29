@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/zhangyf/objstore"
@@ -34,6 +35,8 @@ const (
 	analyticsMaxActLen     = 40                  // 动作名长度上限
 	analyticsMaxDurMs      = 24 * 60 * 60 * 1000 // 停留时长上限：一天
 	analyticsMaxDays       = 90                  // 报表最多回看天数
+	analyticsReadWorkers   = 24                  // 单天读埋点对象的并发 GET 上限
+	analyticsDayWorkers    = 4                   // 报表跨天并发上限（总并发 ≤ 24*4）
 )
 
 // analyticsEvent 单条埋点事件。UID 不信任前端，由 withUser 注入。
@@ -97,21 +100,60 @@ func (s *Storage) listAnalyticsDates(ctx context.Context) ([]string, error) {
 }
 
 // listAnalyticsEvents 读某天的所有事件（按 key 排序保证时间大致有序）。
+//
+// 一条事件一个 COS 对象，30 天报表就是上万次 GET。原来是纯串行 for 循环，
+// 每次 COS 往返几十毫秒，后台「用户行为」要等几十秒。改成固定大小的 worker pool：
+// 并发度写死在 analyticsReadWorkers，不随对象数增长；
+// 结果按 key 下标回填再顺序拼装，聚合结果跟串行时逐字节一致（2026-12-29 修慢）。
 func (s *Storage) listAnalyticsEvents(ctx context.Context, date string) ([]analyticsEvent, error) {
 	objs, err := s.store.ListObjects(ctx, objstore.ListOptions{Prefix: s.analyticsKey(date) + "/", Delimiter: ""})
 	if err != nil {
 		return nil, err
 	}
 	sort.Slice(objs, func(i, j int) bool { return objs[i].Key < objs[j].Key })
-	out := make([]analyticsEvent, 0, len(objs))
-	for _, o := range objs {
-		data, err := s.store.GetAll(ctx, o.Key)
-		if err != nil {
-			continue // 单条读不到不拖垮整体
+	if len(objs) == 0 {
+		return []analyticsEvent{}, nil
+	}
+
+	results := make([]*analyticsEvent, len(objs))
+	workers := analyticsReadWorkers
+	if workers > len(objs) {
+		workers = len(objs)
+	}
+	jobs := make(chan int)
+	var wg sync.WaitGroup
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range jobs {
+				data, err := s.store.GetAll(ctx, objs[i].Key)
+				if err != nil {
+					continue // 单条读不到不拖垮整体
+				}
+				var ev analyticsEvent
+				if jsonUnmarshal(data, &ev) == nil {
+					results[i] = &ev
+				}
+			}
+		}()
+	}
+	for i := range objs {
+		select {
+		case jobs <- i:
+		case <-ctx.Done():
+			close(jobs)
+			wg.Wait()
+			return nil, ctx.Err()
 		}
-		var ev analyticsEvent
-		if jsonUnmarshal(data, &ev) == nil {
-			out = append(out, ev)
+	}
+	close(jobs)
+	wg.Wait()
+
+	out := make([]analyticsEvent, 0, len(objs))
+	for _, ev := range results {
+		if ev != nil {
+			out = append(out, *ev)
 		}
 	}
 	return out, nil
@@ -203,12 +245,45 @@ func (s *server) handleAnalytics(w http.ResponseWriter, r *http.Request, st *Sto
 		dates = dates[:days]
 	}
 
-	var all []analyticsEvent
-	for _, d := range dates {
-		evs, err := st.listAnalyticsEvents(r.Context(), d)
-		if err != nil {
-			continue
+	// 跨天也并发：单天内部已经限流，这里再限一层天数，总并发写死在
+	// analyticsReadWorkers * analyticsDayWorkers。结果按 dates 顺序回填再拼装，
+	// 保证跟原来串行时的事件顺序一致（流转聚合依赖组内顺序）。
+	dayEvents := make([][]analyticsEvent, len(dates))
+	workers := analyticsDayWorkers
+	if workers > len(dates) {
+		workers = len(dates)
+	}
+	if workers > 0 {
+		jobs := make(chan int)
+		var wg sync.WaitGroup
+		for w := 0; w < workers; w++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for i := range jobs {
+					evs, err := st.listAnalyticsEvents(r.Context(), dates[i])
+					if err != nil {
+						continue // 某天读不到不拖垮整体，跟原来一致
+					}
+					dayEvents[i] = evs
+				}
+			}()
 		}
+		for i := range dates {
+			select {
+			case jobs <- i:
+			case <-r.Context().Done():
+				close(jobs)
+				wg.Wait()
+				return
+			}
+		}
+		close(jobs)
+		wg.Wait()
+	}
+
+	var all []analyticsEvent
+	for _, evs := range dayEvents {
 		all = append(all, evs...)
 	}
 
