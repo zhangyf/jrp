@@ -5,6 +5,7 @@
 
 const app = getApp();
 const version = require('../../utils/version.js');
+const track = require('../../utils/track.js');
 const GUIDE_KEY = 'jrp_settings_guide_seen'; // 首次登录引导只弹一次
 
 Page({
@@ -59,6 +60,7 @@ Page({
   },
 
   onShow() {
+    track.enter('index');
     this.syncTrial();
 
     // 自定义 tabBar 每个页面各一份实例，切回来时要告诉它「现在是我在前面」。

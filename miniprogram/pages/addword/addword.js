@@ -13,6 +13,7 @@
 
 const app = getApp();
 const trial = require('../../utils/trial.js');
+const track = require('../../utils/track.js');
 
 // 词形里已经带括号 = 已经有汉字写法（みず(水)）或语法注释（さん（敬称）），不用再补
 function hasParen(s) {
@@ -110,6 +111,7 @@ Page({
   _imgData: {},
 
   onShow() {
+    track.enter('addword');
     // 自定义 tabBar 每个页面各一份实例，切回来时要告诉它「现在是我在前面」
     if (typeof this.getTabBar === 'function' && this.getTabBar()) {
       this.getTabBar().setData({ selected: 2 });

@@ -2455,3 +2455,34 @@ tabBar 三项：**练习 / 统计 / 录入**。
 - 会话不绑 IP/UA；sid 明文存 COS（桶私有，可控）。
 - 小程序 token 明文落 `wx.setStorageSync`（微信沙箱内）。
 - 扫码登录的固有钓鱼面：攻击者自造码骗受害者扫+确认 → 会话归攻击者。
+
+## 用户行为埋点 / 报表性能（2026-12-29 定稿）
+
+- **写入链路**：`web/track.js` 采 `view_enter` / `view_leave` / `action`，
+  攒 20 条或 3 秒用 `navigator.sendBeacon`（回退 fetch keepalive）POST `/api/event`；
+  `handleEvent` 走 `withUser` 注入 uid、逐条校验；`uploadAnalyticsEvent` 一条事件写
+  一个小对象 `<prefix>/analytics/<YYYY-MM-DD>/<UnixNano>_<随机>.json`。
+  ⚠️ 日期从**客户端时间戳 `ev.T`** 算，不是服务端当天；校验只放宽约 ±3 天。
+  ⚠️ COS 没 append，一条一对象才无并发冲突 —— **不许把上报改成追写同一个文件**。
+- **小程序端** `miniprogram/utils/track.js` 对齐同一套事件：没有 sendBeacon，用 `app.request`；
+  `enter()` 内部先 `leave()`，所以各页只要 `onShow` 调一句；退到后台由 `App.onHide` 结算。
+  断网攒本地（`jrp_track_pending`，上限 200）、联网经 `offline.onReconnect` 补发；
+  ⛔ **trial 一律不上报**，试用凭证匿名可领，放行写接口等于免费写 COS 对象，
+  服务端 `trialAllowed` 也明令写接口不许进白名单。
+- **报表慢的三段修复**（按实际瓶颈顺序）：
+  1. `listAnalyticsEvents` 串行逐对象 GET → worker pool（`analyticsReadWorkers=24`），
+     `handleAnalytics` 跨天再并发（`analyticsDayWorkers=4`）。84.69s → 3.35s。
+  2. `listAnalyticsDates` 递归列整个前缀是**与 days 无关的固定开销**（看 1 天也要 2 秒）
+     → `ListOptions.ListConcurrency=8`。days=1 2.06s→0.73s，days=30 2.87s→2.22s。
+  3. `analytics-compact` 按天打包成 `_events.json`：报表复用本来就要做的按天
+     `ListObjects` 结果看有没有打包文件，**命中只读 1 次、不额外发探测请求**，
+     没有就回落逐对象读。请求数 2357 → 34。
+- **合并口径**：只打已经过去的日子，**今天永远不打**（还在写新事件）；
+  **不删小对象**（能救数据、能回滚）；删掉 `_events.json` 就自动回落。
+  `jrp --lang ja analytics-compact --date YYYY-MM-DD | --days N | --all [--dry-run]`，
+  `--date` 严格 YYYY-MM-DD 校验且拒绝今天（日期进 COS key，走 `safeDate` 同款严格度）。
+  服务器每天 03:30 跑 `--days 7` 重打最近 7 天（除今天），覆盖离线补传晚到的事件 ——
+  事件按 `ev.T` 归目录，三天前的事件今天才到会落进三天前那个目录，必须重打。
+- ⚠️ nginx 日志默认 combined 不记耗时；已在 jrp 的 server 块启用 `log_format jrp_timed`
+  （末尾 `rt=$request_time urt=$upstream_response_time`），mistake-book 仍用默认 combined。
+  排查「感觉慢」先看 `rt` 与 `urt`：两者相等 = 全在 Go/COS，差额才是公网/浏览器。

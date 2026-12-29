@@ -11,6 +11,7 @@ const trial = require('../../utils/trial.js');
 const { splitCircle } = require('../../utils/circle.js');
 // 词性符号（N / V1 / Aい…），中文留在详情行
 const { posSymbol, posText } = require('../../utils/pos.js');
+const track = require('../../utils/track.js');
 const PAGE = 60;
 
 // 档案里的 status 带 emoji（🟢已掌握），列表里只留文字 + 一个色点，
@@ -51,7 +52,10 @@ Page({
   },
 
   // 冷启动领试用身份是异步的，进页面那一刻可能还没拿到 —— onShow 里每次同步一次
-  onShow: trial.sync,
+  onShow() {
+    trial.sync.call(this);
+    track.enter('lexicon');
+  },
   syncTrial: trial.sync, // 身份变了由 app.broadcastIdentity() 叫到
   onTapLocked: trial.onTapLocked,
   closeLogin: trial.closeLogin,
@@ -102,6 +106,7 @@ Page({
   },
 
   onSearch(e) {
+    track.action('search');
     this.setData({ q: e.detail.value });
     clearTimeout(this._t);
     this._t = setTimeout(() => this.apply(), 250);

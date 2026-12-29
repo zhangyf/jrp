@@ -23,6 +23,7 @@
 // 6. **缓存按指纹比对**（2026-11-25）：服务端下发 video_fp / srt_fp，本地缓存
 //    记录带 fp，进播放器先比对；COS 同名文件被覆盖（重传视频 / 字幕精校回写）
 //    后旧缓存自动失效、重新拉新的。服务端没给指纹就整个不启用缓存、按钮隐藏
+const track = require('../../utils/track.js');
 //    —— 宁可每次走网络，也绝不播旧内容。详见 utils/listen-cache.js。
 
 const app = getApp();
@@ -69,6 +70,7 @@ Page({
   },
 
   onShow() {
+    track.enter('listening');
     trial.sync(this);
   },
 
@@ -132,6 +134,7 @@ Page({
 
   // 点某个视频 → 拉详情（签名 URL + 字幕）。
   openVideo(e) {
+    track.action('listen_play');
     const file = e.currentTarget.dataset.file;
     if (!file) return;
     if (trial.locked(this)) { this.onTapLocked(); return; }

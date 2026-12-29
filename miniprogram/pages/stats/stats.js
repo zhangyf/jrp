@@ -18,6 +18,8 @@
 
 const app = getApp();
 
+const track = require('../../utils/track.js');
+
 const DAY_OPTS = [
   { key: 7, label: '近 7 天' },
   { key: 30, label: '近 30 天' },
@@ -78,6 +80,7 @@ Page({
   },
 
   onShow() {
+    track.enter('stats');
     // 自定义 tabBar 每个页面各一份实例，切回来时要告诉它「现在是我在前面」
     if (typeof this.getTabBar === 'function' && this.getTabBar()) {
       this.getTabBar().setData({ selected: 1 });

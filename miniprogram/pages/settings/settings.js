@@ -2,6 +2,7 @@
 // 规则文案由服务端下发，两端同源，不在前端各写一份。
 
 const app = getApp();
+const track = require('../../utils/track.js');
 
 Page({
   data: {
@@ -16,6 +17,8 @@ Page({
   },
 
   onLoad() { this.load(); },
+
+  onShow() { track.enter('settings'); },
 
   load() {
     app.request('/api/study-plan', 'GET', {}, true).then((d) => {

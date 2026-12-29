@@ -49,6 +49,7 @@ Commands:
   sentence-import   Pull one lesson's sentences out of the 汇编 docs into the bank (--lesson N, --apply)
   lesson-status     One-shot check: 知识点 / 汇编 / 单词 / 句库 四件套齐不齐 (--lesson N | --all)
   user              Manage login accounts: list | approve <uid> | set-role <uid> <role> | disable <uid> | rename <uid> <name>
+  analytics-compact Compact daily analytics events into one _events.json per day (--date / --days N / --all)
 
 Global flags:
   --lang string   Language code: ja (Japanese), en (English), fr (French) (required)
@@ -205,6 +206,8 @@ func main() {
 		runUser(fs, lang)
 	case "word-bank":
 		runWordBank(fs, lang)
+	case "analytics-compact":
+		runAnalyticsCompact(fs, lang)
 	case "study-plan":
 		runStudyPlan(fs, lang)
 	default:

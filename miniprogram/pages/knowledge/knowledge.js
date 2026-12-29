@@ -17,6 +17,7 @@
 const app = getApp();
 const trial = require('../../utils/trial.js');
 const tableMerge = require('./table-merge.js');
+const track = require('../../utils/track.js');
 const LAST_KEY = 'jrp_k_lesson'; // 记住上次看到第几课，下次进来直接落在那儿
 const BOOK_KEY = 'jrp_k_book';   // 记住上次选的课本 ID
 
@@ -63,6 +64,7 @@ Page({
   },
 
   onShow() {
+    track.enter('knowledge');
     trial.sync(this);
   },
 
@@ -144,6 +146,7 @@ Page({
   },
 
   pick(e) {
+    track.action('kb_lesson');
     const n = e.currentTarget.dataset.l;
     if (n === this.data.cur) return;
     wx.pageScrollTo({ scrollTop: 0, duration: 0 });

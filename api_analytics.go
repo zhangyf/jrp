@@ -110,10 +110,9 @@ func (s *Storage) listAnalyticsDates(ctx context.Context) ([]string, error) {
 
 // listAnalyticsEvents 读某天的所有事件（按 key 排序保证时间大致有序）。
 //
-// 一条事件一个 COS 对象，30 天报表就是上万次 GET。原来是纯串行 for 循环，
-// 每次 COS 往返几十毫秒，后台「用户行为」要等几十秒。改成固定大小的 worker pool：
-// 并发度写死在 analyticsReadWorkers，不随对象数增长；
-// 结果按 key 下标回填再顺序拼装，聚合结果跟串行时逐字节一致（2026-12-29 修慢）。
+// 读取顺序：先按天 ListObjects（这一步本来就要做），看列表里有没有当天的
+// 打包文件 _events.json；有就直接读这一个，没有才回落逐个小对象读。
+// 所以「先找打包文件」不额外发任何请求（2026-12-29 合并方案）。
 func (s *Storage) listAnalyticsEvents(ctx context.Context, date string) ([]analyticsEvent, error) {
 	objs, err := s.store.ListObjects(ctx, objstore.ListOptions{Prefix: s.analyticsKey(date) + "/", Delimiter: ""})
 	if err != nil {
@@ -123,7 +122,28 @@ func (s *Storage) listAnalyticsEvents(ctx context.Context, date string) ([]analy
 	if len(objs) == 0 {
 		return []analyticsEvent{}, nil
 	}
+	packed := analyticsPackedKey(s, date)
+	for _, o := range objs {
+		if o.Key != packed {
+			continue
+		}
+		data, err := s.store.GetAll(ctx, packed)
+		if err != nil {
+			break // 打包文件读不到就回落，不拖垮报表
+		}
+		var pack analyticsPack
+		if jsonUnmarshal(data, &pack) == nil && len(pack.Events) > 0 {
+			return pack.Events, nil
+		}
+		break
+	}
+	return s.readAnalyticsObjects(ctx, objs)
+}
 
+// readAnalyticsObjects 并发读一批小事件对象（按 key 下标回填保证顺序）。
+// 打包文件本身不算事件，防御性跳过。并发度写死在 analyticsReadWorkers，不随对象数增长。
+func (s *Storage) readAnalyticsObjects(ctx context.Context, objs []objstore.ObjectInfo) ([]analyticsEvent, error) {
+	packedSuffix := "/" + analyticsPackedFile
 	results := make([]*analyticsEvent, len(objs))
 	workers := analyticsReadWorkers
 	if workers > len(objs) {
@@ -136,6 +156,9 @@ func (s *Storage) listAnalyticsEvents(ctx context.Context, date string) ([]analy
 		go func() {
 			defer wg.Done()
 			for i := range jobs {
+				if strings.HasSuffix(objs[i].Key, packedSuffix) {
+					continue // 打包文件不是单条事件
+				}
 				data, err := s.store.GetAll(ctx, objs[i].Key)
 				if err != nil {
 					continue // 单条读不到不拖垮整体

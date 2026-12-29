@@ -6,6 +6,7 @@
 
 const BASE = 'https://jrp.110105.xyz';
 const offline = require('./utils/offline.js');
+const track = require('./utils/track.js');
 
 App({
   globalData: {
@@ -56,8 +57,12 @@ App({
     // 断网不判分、不提交；题目副本和草稿都走 utils/offline.js，服务端不动。
     offline.init();
     offline.onReconnect(() => offline.flush(this));
+    track.init(this);       // 行为埋点：断网攒本地、联网补发；体验版不发
     this.autoLogin();
   },
+
+  // 退到后台：把最后一次停留结算掉并刷出去（页面切换由下一页的 enter 负责 leave）。
+  onHide() { track.leave(); track.flush(); },
 
   isOffline() { return offline.isOffline(); },
   offline: offline,

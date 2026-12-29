@@ -7,6 +7,7 @@
 const app = getApp();
 const { posSymbol } = require('../../utils/pos.js');
 const trial = require('../../utils/trial.js');
+const track = require('../../utils/track.js');
 
 const TYPES = [
   { key: 'verb', label: '动词' },
@@ -30,7 +31,10 @@ Page({
   },
 
   // 冷启动领试用身份是异步的，进页面那一刻可能还没拿到 —— onShow 里每次同步一次
-  onShow: trial.sync,
+  onShow() {
+    trial.sync.call(this);
+    track.enter('conj');
+  },
   syncTrial: trial.sync, // 身份变了由 app.broadcastIdentity() 叫到
   onTapLocked: trial.onTapLocked,
   closeLogin: trial.closeLogin,
@@ -89,6 +93,7 @@ Page({
   },
 
   grade() {
+    track.action('grade_conj');
     if (trial.locked(this)) { this.onTapLocked(); return; }
     const items = this.data.items;
     const payload = { mode: 'either', items: [] };

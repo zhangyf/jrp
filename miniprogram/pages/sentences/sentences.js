@@ -5,6 +5,7 @@
 
 const app = getApp();
 const trial = require('../../utils/trial.js');
+const track = require('../../utils/track.js');
 
 Page({
   data: {
@@ -24,7 +25,10 @@ Page({
   },
 
   // 冷启动领试用身份是异步的，进页面那一刻可能还没拿到 —— onShow 里每次同步一次
-  onShow: trial.sync,
+  onShow() {
+    trial.sync.call(this);
+    track.enter('sentence');
+  },
   syncTrial: trial.sync, // 身份变了由 app.broadcastIdentity() 叫到
   onTapLocked: trial.onTapLocked,
   closeLogin: trial.closeLogin,
@@ -182,6 +186,7 @@ Page({
   },
 
   gradeOne(i) {
+    track.action('grade_sentence');
     if (app.isOffline() || trial.locked(this) || this.data.readOnly) return Promise.resolve();
     const it = this.data.items[i];
     if (!it) return Promise.resolve();
@@ -253,6 +258,7 @@ Page({
   },
 
   submit() {
+    track.action('commit_sentence');
     // 离线态不判句、不提交；写过的句子已经落在本地，联网会自动同步草稿。
     if (app.isOffline()) {
       wx.showToast({ title: '离线中，句子已存本地', icon: 'none' });
