@@ -34,7 +34,7 @@ type Book struct {
 func DefaultBooks() []Book {
 	return []Book{
 		{ID: "nj3_up", Name: "新标准日本语初级（第三版）上册", LessonFrom: 0, LessonTo: 24, Active: true, Order: 1},
-		{ID: "nj3_down", Name: "新标准日本语初级（第三版）下册", LessonFrom: 25, LessonTo: 32, Active: false, Order: 2},
+		{ID: "nj3_down", Name: "新标准日本语初级（第三版）下册", LessonFrom: 25, LessonTo: 33, Active: false, Order: 2},
 	}
 }
 
